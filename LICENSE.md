@@ -1,5 +1,5 @@
 JSON Flowchart Editor License
-Copyright [year] [copyright holder]
+Copyright [2026/12/01] [Inagaki Toru]
 
 This software is provided under the Apache License, Version 2.0 (the "Apache
 License") set out below, together with the "Additional Terms" at the end of
