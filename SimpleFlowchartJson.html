@@ -1,0 +1,2208 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JSON フローチャート エディタ</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --border: #d9dde3; --text: #1f2937; --sub: #6b7280;
+    --accent: #2563eb; --accent-h: #1d4ed8; --err: #b91c1c; --warn: #b45309; --ok: #047857;
+    --editor-bg: #fbfbfc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1b1d22; --panel:#24272e; --border:#3a3f48; --text:#e5e7eb; --sub:#9ca3af;
+            --accent:#3b82f6; --accent-h:#60a5fa; --err:#f87171; --warn:#fbbf24; --ok:#34d399; --editor-bg:#1f2228; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; }
+  body { font-family: 'Segoe UI','Yu Gothic UI','Meiryo','Hiragino Sans',sans-serif; background:var(--bg); color:var(--text); font-size:13px; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:8px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0 12px 0 0; white-space:nowrap; }
+  header .sep { width:1px; height:22px; background:var(--border); margin:0 4px; }
+  button, select { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:5px 10px; cursor:pointer; }
+  button:hover, select:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.primary:hover { background:var(--accent-h); }
+  button:focus-visible, select:focus-visible, textarea:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  #main { flex:1; display:flex; min-height:0; }
+  #editorPane { width:400px; min-width:240px; max-width:70vw; display:flex; flex-direction:column; background:var(--panel); border-right:1px solid var(--border); }
+  #editorPane.hidden { display:none; }
+  #editorPane .bar { display:flex; align-items:center; justify-content:space-between; padding:6px 10px; border-bottom:1px solid var(--border); color:var(--sub); }
+  #json { flex:1; width:100%; resize:none; border:0; padding:10px; font-family:Consolas,'Courier New',monospace; font-size:12.5px; line-height:1.5; background:var(--editor-bg); color:var(--text); tab-size:2; white-space:pre; }
+  #msg { padding:6px 10px; border-top:1px solid var(--border); max-height:120px; overflow:auto; white-space:pre-wrap; font-size:12px; }
+  #msg.error { color:var(--err); } #msg.warn { color:var(--warn); } #msg.ok { color:var(--ok); }
+  details { border-top:1px solid var(--border); padding:6px 10px; max-height:45vh; overflow:auto; }
+  details summary { cursor:pointer; color:var(--sub); }
+  details pre { background:var(--editor-bg); border:1px solid var(--border); border-radius:4px; padding:8px; font-size:11.5px; overflow:auto; }
+  details table { border-collapse:collapse; font-size:12px; margin:6px 0; }
+  details td, details th { border:1px solid var(--border); padding:2px 6px; text-align:left; }
+  #resizer { width:5px; cursor:col-resize; background:transparent; }
+  #resizer:hover { background:var(--accent); }
+  #viewPane { flex:1; position:relative; min-width:0; background-color:#ffffff;
+    background-image: radial-gradient(#d7dbe2 1px, transparent 1px); background-size:18px 18px; }
+  #svg { width:100%; height:100%; display:block; cursor:grab; touch-action:none; user-select:none; }
+  #svg.panning { cursor:grabbing; }
+  #svg .hl path.edge-line { stroke-width:2.6; }
+  #svg .node.sel > :first-child { stroke-width:3; }
+  #zoomCtl { position:absolute; right:12px; bottom:36px; display:flex; flex-direction:column; gap:4px; }
+  #zoomCtl button { width:34px; height:34px; padding:0; font-size:16px; background:#fff; color:#1f2937; border-color:#d9dde3; }
+  #status { position:absolute; left:0; right:0; bottom:0; padding:4px 10px; font-size:12px; color:#4b5563; background:rgba(255,255,255,.85); border-top:1px solid #e5e7eb; }
+  #dropHint { position:absolute; inset:0; display:none; align-items:center; justify-content:center; background:rgba(37,99,235,.12); border:3px dashed #2563eb; font-size:18px; color:#1d4ed8; pointer-events:none; }
+  #dropHint.show { display:flex; }
+  #palette { display:flex; align-items:center; gap:4px; padding:5px 12px; background:var(--panel); border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  #palette button { display:inline-flex; align-items:center; gap:4px; padding:3px 8px; font-size:12px; }
+  #palette svg { width:24px; height:14px; }
+  #palette .plabel { color:var(--sub); margin-right:2px; }
+  #palette .phint { color:var(--sub); font-size:11.5px; margin-left:8px; }
+  button:disabled { opacity:.45; cursor:default; border-color:var(--border); }
+  .tabs { display:flex; border-bottom:1px solid var(--border); }
+  .tabs button { flex:1; border:0; border-radius:0; padding:7px; background:transparent; color:var(--sub); border-bottom:2px solid transparent; }
+  .tabs button.active { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+  #jsonPane { flex:1; display:flex; flex-direction:column; min-height:0; }
+  #jsonPane[hidden] { display:none; }
+  #props { flex:1; overflow:auto; padding:10px 12px; }
+  #props[hidden] { display:none; }
+  #props h2 { font-size:13px; margin:0 0 10px; display:flex; align-items:center; gap:6px; }
+  #props h2 .badge { font-size:11px; font-weight:normal; padding:1px 6px; border-radius:8px; background:var(--editor-bg); border:1px solid var(--border); color:var(--sub); }
+  #props .f { margin-bottom:10px; }
+  #props .f > label { display:block; color:var(--sub); font-size:12px; margin-bottom:3px; }
+  #props input[type=text], #props textarea, #props select { width:100%; font:inherit; color:var(--text); background:var(--editor-bg); border:1px solid var(--border); border-radius:5px; padding:5px 7px; }
+  #props textarea { resize:vertical; min-height:54px; }
+  #props .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  #props .colors { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  #props .colors > div { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--sub); }
+  #props .colors .row { flex-wrap:nowrap; }
+  #props input[type=color] { width:36px; height:26px; padding:0 2px; border:1px solid var(--border); border-radius:4px; background:var(--panel); cursor:pointer; }
+  #props .mini { padding:2px 6px; font-size:11px; }
+  #props .conn { list-style:none; padding:0; margin:0; }
+  #props .conn li { margin:2px 0; }
+  #props .conn button { width:100%; text-align:left; padding:3px 7px; font-size:12px; }
+  #props .actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:12px; }
+  #props button.danger { color:#fff; background:#dc2626; border-color:#dc2626; }
+  #props .guide { color:var(--sub); font-size:12px; line-height:1.7; padding-left:18px; margin:6px 0 0; }
+  #props .hint { color:var(--sub); font-size:11.5px; margin-top:3px; }
+  #svg .edge-hit { cursor:pointer; }
+  #svg .node { cursor:move; }
+  #svg .handle { fill:#fff; stroke:#2563eb; stroke-width:1.5; opacity:0; cursor:crosshair; transition:opacity .1s; }
+  #svg .node:hover .handle, #svg .node.sel .handle { opacity:1; }
+  #svg .handle:hover { fill:#2563eb; }
+  #svg.moving, #svg.moving .node { cursor:grabbing; }
+  #svg.moving .handle { opacity:0 !important; }
+  #svg .edge.esel-drop path.edge-line { stroke:#16a34a; stroke-width:4; }
+  #palette [data-add] { cursor:grab; touch-action:none; }
+  .pal-ghost { position:fixed; z-index:50; pointer-events:none; transform:translate(-50%,-50%); display:flex; flex-direction:column; align-items:center; gap:2px;
+    padding:6px 10px; background:rgba(255,255,255,.92); border:2px dashed #9ca3af; border-radius:8px; font-size:12px; color:#1f2937; box-shadow:0 4px 14px rgba(0,0,0,.18); }
+  .pal-ghost svg { width:56px; height:32px; }
+  .pal-ghost.ok { border-color:#16a34a; }
+  #svg .edge-label { cursor:pointer; }
+  #svg .edge.esel path.edge-line { stroke:#2563eb; stroke-width:3; }
+  #svg .edge-label.esel rect { stroke:#2563eb; stroke-width:1.5; }
+  #svg .node.drop-target > :first-child { stroke:#16a34a; stroke-width:3.5; }
+  #svg .node.sel > :first-child { stroke:#2563eb !important; }
+  #svg .dim { opacity:0.3; }
+  #ctx { position:absolute; z-index:10; min-width:180px; background:#fff; color:#1f2937; border:1px solid #d1d5db; border-radius:6px; box-shadow:0 6px 20px rgba(0,0,0,.18); padding:4px; font-size:13px; }
+  #ctx button { display:block; width:100%; text-align:left; border:0; background:transparent; color:#1f2937; padding:5px 10px; border-radius:4px; }
+  #ctx button:hover, #ctx button:focus-visible { background:#eff6ff; outline:none; }
+  #ctx hr { border:0; border-top:1px solid #e5e7eb; margin:4px 0; }
+  #ctx .sub { color:#6b7280; font-size:11px; padding:4px 10px 2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>JSON フローチャート エディタ</h1>
+  <button type="button" id="btnNew" title="空のフローチャートを作成">新規</button>
+  <button type="button" id="btnOpen" class="primary" title="JSONファイルを読み込み（ドラッグ＆ドロップも可）">JSON読込</button>
+  <button type="button" id="btnSave" title="編集中のJSONを保存 (Ctrl+S)">JSON保存</button>
+  <button type="button" id="btnSample">サンプル</button>
+  <button type="button" id="btnFormat" title="JSONを整形">整形</button>
+  <span class="sep"></span>
+  <label for="dir">方向</label>
+  <select id="dir">
+    <option value="auto">JSONの指定</option>
+    <option value="TB">上 → 下</option>
+    <option value="LR">左 → 右</option>
+  </select>
+  <span class="sep"></span>
+  <button type="button" id="btnSvg">SVG出力</button>
+  <button type="button" id="btnPng">PNG出力</button>
+  <span class="sep"></span>
+  <button type="button" id="btnToggle">左パネル表示切替</button>
+  <input type="file" id="file" accept=".json,application/json,text/plain" hidden>
+</header>
+<nav id="palette" aria-label="編集ツール">
+  <span class="plabel">追加（クリック or ドラッグ）:</span>
+  <button type="button" data-add="start" title="開始を追加"><svg viewBox="0 0 28 16"><rect x="1" y="2" width="26" height="12" rx="6" fill="#d1fae5" stroke="#059669"/></svg>開始</button>
+  <button type="button" data-add="process" title="処理を追加"><svg viewBox="0 0 28 16"><rect x="1" y="2" width="26" height="12" rx="1.5" fill="#dbeafe" stroke="#2563eb"/></svg>処理</button>
+  <button type="button" data-add="decision" title="判断を追加"><svg viewBox="0 0 28 16"><polygon points="14,1 27,8 14,15 1,8" fill="#fef3c7" stroke="#d97706"/></svg>判断</button>
+  <button type="button" data-add="io" title="入出力を追加"><svg viewBox="0 0 28 16"><polygon points="6,2 27,2 22,14 1,14" fill="#ede9fe" stroke="#7c3aed"/></svg>入出力</button>
+  <button type="button" data-add="subprocess" title="定義済み処理を追加"><svg viewBox="0 0 28 16"><rect x="1" y="2" width="26" height="12" fill="#e0f2fe" stroke="#0284c7"/><path d="M5 2v12M23 2v12" stroke="#0284c7"/></svg>定義済み処理</button>
+  <button type="button" data-add="document" title="書類を追加"><svg viewBox="0 0 28 16"><path d="M1 2h26v10q-6-4-13 0t-13 0z" fill="#fce7f3" stroke="#db2777"/></svg>書類</button>
+  <button type="button" data-add="database" title="データベースを追加"><svg viewBox="0 0 28 16"><path d="M5 4v9a9 2.5 0 0 0 18 0V4" fill="#f3f4f6" stroke="#4b5563"/><ellipse cx="14" cy="4" rx="9" ry="2.5" fill="#f3f4f6" stroke="#4b5563"/></svg>DB</button>
+  <button type="button" data-add="connector" title="結合子を追加"><svg viewBox="0 0 28 16"><circle cx="14" cy="8" r="6.5" fill="#fff" stroke="#374151"/></svg>結合子</button>
+  <button type="button" data-add="end" title="終了を追加"><svg viewBox="0 0 28 16"><rect x="1" y="2" width="26" height="12" rx="6" fill="#fee2e2" stroke="#dc2626"/></svg>終了</button>
+  <span class="sep"></span>
+  <button type="button" id="btnDel" title="選択中の要素を削除 (Delete)">🗑 削除</button>
+  <button type="button" id="btnUndo" title="元に戻す (Ctrl+Z)">↶ 元に戻す</button>
+  <button type="button" id="btnRedo" title="やり直し (Ctrl+Y)">↷ やり直し</button>
+  <button type="button" id="btnArrange" title="手動で動かした位置をリセットして自動配置に戻す">⇲ 自動整列</button>
+  <span class="phint">ノードをドラッグ＝移動／ノード端の○からドラッグ＝線を引く／右クリック＝メニュー</span>
+</nav>
+
+<div id="main">
+  <section id="editorPane">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tabProps" class="active" aria-selected="true">プロパティ</button>
+      <button type="button" role="tab" id="tabJson" aria-selected="false">JSON</button>
+    </div>
+    <div id="props" role="tabpanel"></div>
+    <div id="jsonPane" role="tabpanel" hidden>
+    <div class="bar"><span>JSON エディタ（入力すると自動反映）</span></div>
+    <textarea id="json" spellcheck="false" aria-label="フローチャートJSON"></textarea>
+    </div>
+    <div id="msg" aria-live="polite"></div>
+    <details>
+      <summary>JSON の書き方</summary>
+<pre>{
+  "title": "タイトル（任意）",
+  "direction": "TB",            // TB=上→下, LR=左→右
+  "nodes": [
+    { "id": "s",  "type": "start",    "label": "開始" },
+    { "id": "p1", "type": "process",  "label": "処理\n改行可" },
+    { "id": "d1", "type": "decision", "label": "条件？" },
+    { "id": "e",  "type": "end",      "label": "終了" }
+  ],
+  "edges": [
+    { "from": "s",  "to": "p1" },
+    { "from": "p1", "to": "d1" },
+    { "from": "d1", "to": "e",  "label": "はい" },
+    { "from": "d1", "to": "p1", "label": "いいえ" }
+  ]
+}</pre>
+      <table>
+        <tr><th>type</th><th>図形</th></tr>
+        <tr><td>start / end</td><td>端子（角丸）</td></tr>
+        <tr><td>process</td><td>処理（長方形）</td></tr>
+        <tr><td>decision</td><td>判断（ひし形）</td></tr>
+        <tr><td>io</td><td>入出力（平行四辺形）</td></tr>
+        <tr><td>subprocess</td><td>定義済み処理</td></tr>
+        <tr><td>document</td><td>書類</td></tr>
+        <tr><td>database</td><td>データベース（円柱）</td></tr>
+        <tr><td>connector</td><td>結合子（円）</td></tr>
+      </table>
+      <div>ノード任意項目: <code>color</code>(塗り), <code>borderColor</code>, <code>textColor</code>, <code>note</code>(ツールチップ), <code>x</code>/<code>y</code>(中心座標。指定すると手動配置)<br>
+      線任意項目: <code>label</code>, <code>color</code>, <code>style</code>:"dashed"<br>
+      線は <code>edges</code> の代わりにノード側で <code>"next": ["p1", {"to":"e","label":"はい"}]</code> とも書けます。<br>
+      ※ JSON本体にコメント（//）は書けません。</div>
+    </details>
+  </section>
+  <div id="resizer" role="separator" aria-label="幅を変更"></div>
+  <section id="viewPane">
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg"><g id="viewport"></g></svg>
+    <div id="zoomCtl">
+      <button type="button" id="zIn" title="拡大">＋</button>
+      <button type="button" id="zOut" title="縮小">－</button>
+      <button type="button" id="zFit" title="全体表示">⤢</button>
+    </div>
+    <div id="status">ホイール: ズーム ／ ドラッグ: 移動 ／ ノードをクリック: 接続を強調</div>
+    <div id="dropHint">ここに JSON ファイルをドロップ</div>
+    <div id="ctx" role="menu" hidden></div>
+  </section>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ===================== 定数 ===================== */
+const FONT_FAMILY = "'Segoe UI','Yu Gothic UI','Meiryo','Hiragino Sans',sans-serif";
+const FONT_SIZE = 13, LINE_H = 18;
+const NODE_GAP = 44, DUMMY_GAP = 16, DUMMY_W = 10, LAYER_GAP = 58, MARGIN = 40;
+const NS = 'http://www.w3.org/2000/svg';
+
+const TYPES = ['start','end','process','decision','io','subprocess','document','database','connector'];
+const TYPE_ALIASES = { terminal:'start', terminator:'start', begin:'start', stop:'end', finish:'end',
+  data:'io', input:'io', output:'io', predefined:'subprocess', sub:'subprocess', db:'database',
+  doc:'document', circle:'connector', condition:'decision', if:'decision' };
+const TYPE_STYLE = {
+  start:      { fill:'#d1fae5', stroke:'#059669' },
+  end:        { fill:'#fee2e2', stroke:'#dc2626' },
+  process:    { fill:'#dbeafe', stroke:'#2563eb' },
+  decision:   { fill:'#fef3c7', stroke:'#d97706' },
+  io:         { fill:'#ede9fe', stroke:'#7c3aed' },
+  subprocess: { fill:'#e0f2fe', stroke:'#0284c7' },
+  document:   { fill:'#fce7f3', stroke:'#db2777' },
+  database:   { fill:'#f3f4f6', stroke:'#4b5563' },
+  connector:  { fill:'#ffffff', stroke:'#374151' }
+};
+const EDGE_COLOR = '#475569';
+
+const SAMPLE = {
+  title: 'サーバ障害対応フロー（サンプル）',
+  direction: 'TB',
+  nodes: [
+    { id:'start',  type:'start',      label:'監視アラート受信' },
+    { id:'check',  type:'process',    label:'アラート内容確認\n(CPU / メモリ / 応答)' },
+    { id:'log',    type:'io',         label:'イベントログ・監視ログ取得' },
+    { id:'impact', type:'decision',   label:'業務影響あり？' },
+    { id:'watch',  type:'process',    label:'経過観察', note:'閾値超過が一時的な場合' },
+    { id:'notify', type:'process',    label:'関係者へ障害連絡\n(概要/影響範囲/日程)' },
+    { id:'cmdb',   type:'database',   label:'構成管理DB' },
+    { id:'act',    type:'process',    label:'一次対応\n(サービス再起動 等)' },
+    { id:'ok',     type:'decision',   label:'復旧した？' },
+    { id:'retry',  type:'decision',   label:'再試行 3回未満？' },
+    { id:'vendor', type:'subprocess', label:'ベンダーへ\nエスカレーション', color:'#fde68a' },
+    { id:'report', type:'document',   label:'障害報告書 作成' },
+    { id:'end',    type:'end',        label:'終了' }
+  ],
+  edges: [
+    { from:'start',  to:'check' },
+    { from:'check',  to:'log' },
+    { from:'log',    to:'impact' },
+    { from:'impact', to:'notify', label:'はい' },
+    { from:'impact', to:'watch',  label:'いいえ' },
+    { from:'watch',  to:'end' },
+    { from:'notify', to:'act' },
+    { from:'cmdb',   to:'act', label:'構成情報参照', style:'dashed' },
+    { from:'act',    to:'ok' },
+    { from:'ok',     to:'report', label:'はい' },
+    { from:'ok',     to:'retry',  label:'いいえ' },
+    { from:'retry',  to:'act',    label:'はい' },
+    { from:'retry',  to:'vendor', label:'いいえ' },
+    { from:'vendor', to:'ok',     label:'対応後' },
+    { from:'report', to:'end' }
+  ]
+};
+
+/* ===================== DOM ===================== */
+const $ = id => document.getElementById(id);
+const els = {
+  json:$('json'), msg:$('msg'), dir:$('dir'), file:$('file'), svg:$('svg'), viewport:$('viewport'),
+  status:$('status'), editor:$('editorPane'), resizer:$('resizer'), drop:$('dropHint'), viewPane:$('viewPane')
+};
+const el = (tag, attrs, parent) => {
+  const e = document.createElementNS(NS, tag);
+  if (attrs) for (const k in attrs) if (attrs[k] != null) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+
+/* ===================== テキスト計測・折返し ===================== */
+const mctx = document.createElement('canvas').getContext('2d');
+const tw = (s, size = FONT_SIZE, bold = false) => { mctx.font = `${bold ? 'bold ' : ''}${size}px ${FONT_FAMILY}`; return mctx.measureText(s).width; };
+
+function splitChars(tok, maxW, out, cur) {
+  for (const ch of tok) {
+    if (tw(cur + ch) > maxW && cur) { out.push(cur); cur = ch; } else cur += ch;
+  }
+  return cur;
+}
+function wrapText(text, maxW) {
+  const out = [];
+  for (const para of String(text).split(/\r?\n/)) {
+    const tokens = para.match(/[A-Za-z0-9_\-.,:;'"!?()\/@#%&+=<>\[\]]+|\s+|[\s\S]/g) || [];
+    let cur = '';
+    for (const tok of tokens) {
+      const isSpace = /^\s+$/.test(tok);
+      if (cur === '' && isSpace) continue;
+      if (tw(cur + tok) <= maxW) { cur += tok; continue; }
+      if (cur !== '') { out.push(cur.replace(/\s+$/, '')); cur = ''; }
+      if (isSpace) continue;
+      cur = tw(tok) > maxW ? splitChars(tok, maxW, out, '') : tok;
+    }
+    out.push(cur.replace(/\s+$/, ''));
+  }
+  return out.length ? out : [''];
+}
+
+/* ===================== JSON 解析 ===================== */
+function describeJsonError(e, text) {
+  const m = /position (\d+)/i.exec(e.message);
+  if (m) {
+    const pos = +m[1], before = text.slice(0, pos).split('\n');
+    return `${e.message}（${before.length}行目 ${before[before.length - 1].length + 1}文字目付近）`;
+  }
+  return e.message;
+}
+
+function parseText(text) {
+  try { return JSON.parse(text); }
+  catch (e) { throw new Error('JSON構文エラー: ' + describeJsonError(e, text)); }
+}
+function parseModel(data) {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.nodes))
+    throw new Error('ルートに "nodes" 配列が必要です。');
+
+  const warnings = [], nodes = [], map = new Map();
+  data.nodes.forEach((raw, i) => {
+    if (!raw || typeof raw !== 'object') { warnings.push(`nodes[${i}] がオブジェクトではありません（スキップ）`); return; }
+    const id = raw.id != null ? String(raw.id) : '';
+    if (!id) { warnings.push(`nodes[${i}] に id がありません（スキップ）`); return; }
+    if (map.has(id)) { warnings.push(`id "${id}" が重複しています（2件目以降はスキップ）`); return; }
+    let type = String(raw.type || 'process').toLowerCase();
+    type = TYPE_ALIASES[type] || type;
+    if (!TYPES.includes(type)) { warnings.push(`ノード "${id}" の type "${raw.type}" は未対応のため process で表示`); type = 'process'; }
+    const n = {
+      id, type, raw,
+      label: raw.label != null ? String(raw.label) : (raw.text != null ? String(raw.text) : id),
+      color: raw.color, borderColor: raw.borderColor, textColor: raw.textColor,
+      note: raw.note != null ? String(raw.note) : (raw.description != null ? String(raw.description) : ''),
+      fx: Number.isFinite(+raw.x) && raw.x !== null && raw.x !== '' && Number.isFinite(+raw.y) && raw.y !== null && raw.y !== '' ? +raw.x : null,
+      fy: Number.isFinite(+raw.x) && raw.x !== null && raw.x !== '' && Number.isFinite(+raw.y) && raw.y !== null && raw.y !== '' ? +raw.y : null
+    };
+    nodes.push(n); map.set(id, n);
+  });
+
+  const edges = [];
+  const addEdge = (from, to, label, extra, where, idx) => {
+    const a = map.get(String(from)), b = map.get(String(to));
+    if (!a || !b) { warnings.push(`${where}: 存在しないノード "${!a ? from : to}" を参照しています（スキップ）`); return; }
+    edges.push({
+      from: a, to: b, label: label != null ? String(label) : '', idx,
+      color: extra.color || null, dashed: extra.style === 'dashed' || extra.dashed === true
+    });
+  };
+  const edgeList = data.edges || data.links || [];
+  if (!Array.isArray(edgeList)) warnings.push('"edges" は配列で指定してください');
+  else edgeList.forEach((e, i) => {
+    if (!e || typeof e !== 'object') { warnings.push(`edges[${i}] がオブジェクトではありません（スキップ）`); return; }
+    addEdge(e.from ?? e.source, e.to ?? e.target, e.label ?? e.text, e, `edges[${i}]`, i);
+  });
+  // next 指定の線（GUI編集時に normalizeDoc で edges の末尾へ同じ順序で移される）
+  let k = Array.isArray(edgeList) ? edgeList.length : 0;
+  data.nodes.forEach(raw => {
+    if (!raw || typeof raw !== 'object' || raw.next == null) return;
+    const nx = Array.isArray(raw.next) ? raw.next : [raw.next];
+    const n = map.get(String(raw.id));
+    nx.forEach((t, j) => {
+      const idx = k++;
+      if (!n || n.raw !== raw) return;
+      const where = `ノード "${n.id}" の next[${j}]`;
+      if (t && typeof t === 'object') addEdge(n.id, t.to ?? t.id, t.label, t, where, idx);
+      else addEdge(n.id, t, '', {}, where, idx);
+    });
+  });
+
+  return {
+    title: data.title != null ? String(data.title) : '',
+    direction: String(data.direction || 'TB').toUpperCase() === 'LR' ? 'LR' : 'TB',
+    nodes, edges, warnings, manual: nodes.some(n => n.fx != null)
+  };
+}
+
+/* ===================== ノードサイズ ===================== */
+function measureNode(n) {
+  const maxW = n.type === 'decision' ? 140 : n.type === 'connector' ? 60 : 180;
+  const lines = wrapText(n.label, maxW);
+  const textW = Math.max(10, ...lines.map(l => tw(l)));
+  const textH = lines.length * LINE_H;
+  let w, h;
+  switch (n.type) {
+    case 'start': case 'end': w = Math.max(textW + 44, 110); h = Math.max(textH + 16, 40); break;
+    case 'decision':  w = Math.max(textW / 0.6 + 16, 130); h = Math.max(textH / 0.42 + 8, 72); break;
+    case 'io':        w = Math.max(textW + 60, 130); h = Math.max(textH + 20, 46); break;
+    case 'subprocess':w = Math.max(textW + 52, 140); h = Math.max(textH + 20, 46); break;
+    case 'document':  w = Math.max(textW + 32, 120); h = Math.max(textH + 30, 56); break;
+    case 'database':  w = Math.max(textW + 32, 110); h = Math.max(textH + 40, 66); break;
+    case 'connector': { const d = Math.max(textW, textH) + 20; w = h = Math.max(d, 40); break; }
+    default:          w = Math.max(textW + 32, 120); h = Math.max(textH + 20, 46);
+  }
+  n.lines = lines; n.w = Math.round(w); n.h = Math.round(h);
+}
+
+/* ===================== 幾何ユーティリティ ===================== */
+const r1 = v => Math.round(v * 10) / 10;
+const isSide = kind => kind === 'left' || kind === 'right';
+const opposite = side => ({ left: 'right', right: 'left', top: 'bottom', bottom: 'top' })[side];
+const sideSign = side => (side === 'right' ? 1 : -1);
+/* 画面座標上のノード外接矩形 */
+const nbox = n => ({ l: n.X - n.w / 2, r: n.X + n.w / 2, t: n.Y - n.h / 2, b: n.Y + n.h / 2 });
+const overlaps = (a, b, m) => a.l < b.r + m && a.r > b.l - m && a.t < b.b + m && a.b > b.t - m;
+
+/* 辺に沿って off だけずらした時、外形線までの距離（中心から）。half=その方向の半幅、across=直交方向の半幅 */
+function boundaryDist(n, half, across, off) {
+  const a = Math.abs(off);
+  if (n.type === 'decision') return half * Math.max(0, 1 - a / across);          // ひし形の斜辺上
+  if (n.type === 'connector') return Math.sqrt(Math.max(0, half * half - a * a)); // 円周上
+  return half;
+}
+/* 同じ辺に接続する本数に応じたずらし幅 */
+function portSpan(n, len, count) {
+  if (count < 2) return 0;
+  if (n.type === 'decision') return Math.min(len * 0.42, (count - 1) * 14);
+  if (n.type === 'connector') return Math.min(len * 0.5, (count - 1) * 10);
+  return Math.min(len - 24, (count - 1) * 18);
+}
+/* count 本を -span/2 〜 +span/2 に等間隔で並べた i 番目の位置 */
+const spreadOffset = (span, i, count) => -span / 2 + span * i / (count - 1);
+
+/* 直交線の重複点・一直線上の中間点を取り除く */
+function simplify(pts) {
+  const out = [];
+  pts.forEach(p => {
+    const q = out[out.length - 1];
+    if (q && Math.abs(q[0] - p[0]) < 0.5 && Math.abs(q[1] - p[1]) < 0.5) return;
+    out.push([p[0], p[1]]);
+  });
+  for (let i = out.length - 2; i >= 1; i--) {
+    const a = out[i - 1], b = out[i], c = out[i + 1];
+    if ((Math.abs(a[0] - b[0]) < 0.5 && Math.abs(b[0] - c[0]) < 0.5) || (Math.abs(a[1] - b[1]) < 0.5 && Math.abs(b[1] - c[1]) < 0.5))
+      out.splice(i, 1);
+  }
+  return out;
+}
+/* 角を丸めた SVG パス */
+function roundedPath(pts, r = 7) {
+  let d = `M${r1(pts[0][0])},${r1(pts[0][1])}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+    const l1 = Math.hypot(x1 - x0, y1 - y0), l2 = Math.hypot(x2 - x1, y2 - y1);
+    const rr = Math.min(r, l1 / 2, l2 / 2);
+    if (!l1 || !l2) continue;
+    d += ` L${r1(x1 - (x1 - x0) / l1 * rr)},${r1(y1 - (y1 - y0) / l1 * rr)}`;
+    d += ` Q${r1(x1)},${r1(y1)} ${r1(x1 + (x2 - x1) / l2 * rr)},${r1(y1 + (y2 - y1) / l2 * rr)}`;
+  }
+  const last = pts[pts.length - 1];
+  return d + ` L${r1(last[0])},${r1(last[1])}`;
+}
+/* 折れ線の始点から dist の位置 */
+function pointAt(pts, dist) {
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+    const l = Math.hypot(x1 - x0, y1 - y0);
+    if (dist <= l || i === pts.length - 1) { const t = l ? Math.min(1, dist / l) : 0; return [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]; }
+    dist -= l;
+  }
+  return pts[0];
+}
+const pathLength = pts => pts.reduce((s, p, i) => i ? s + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0, 0);
+/* 自己ループの経路（x/m は交差軸/主軸の座標系。手動配置では X/Y をそのまま渡す） */
+function selfLoopPath(n, x, m, cross, main, i) {
+  const d = 22 + i * 12, r = x + cross / 2, t = m - main / 2;
+  const tx = x + (n.type === 'decision' || n.type === 'connector' ? 0 : cross / 4);
+  return [[r, m], [r + d, m], [r + d, t - d * 0.7], [tx, t - d * 0.7], [tx, t]];
+}
+
+/* ===================== 配置の評価 ===================== */
+/* 線の見やすさを評価（小さいほど良い）：交差・重なり・ノード貫通・折れ・長さ */
+function scoreGeometry(nodes, edges) {
+  const segs = [];
+  edges.forEach((e, ei) => {
+    const p = e.path;
+    for (let i = 1; i < p.length; i++) {
+      const a = p[i - 1], b = p[i], h = Math.abs(a[1] - b[1]) < 0.5;
+      segs.push({ ei, e, h, c: h ? a[1] : a[0], lo: h ? Math.min(a[0], b[0]) : Math.min(a[1], b[1]), hi: h ? Math.max(a[0], b[0]) : Math.max(a[1], b[1]),
+        first: i === 1, last: i === p.length - 1 });
+    }
+  });
+  let cross = 0, over = 0, intr = 0, bends = 0, len = 0;
+  edges.forEach(e => { bends += Math.max(0, e.path.length - 2); });
+  segs.forEach(s => { len += s.hi - s.lo; });
+  for (let i = 0; i < segs.length; i++) {
+    const A = segs[i];
+    for (let j = i + 1; j < segs.length; j++) {
+      const B = segs[j];
+      if (A.ei === B.ei) continue;
+      if (A.h === B.h) {
+        if (Math.abs(A.c - B.c) < 7) {
+          const o = Math.min(A.hi, B.hi) - Math.max(A.lo, B.lo);
+          // 同じノードから出る／入る線の根元の共有は軽微
+          const shared = (A.first && B.first && A.e.from === B.e.from) || (A.last && B.last && A.e.to === B.e.to);
+          if (o > 2) over += shared ? o * 0.2 : o;
+        }
+      } else {
+        const H = A.h ? A : B, V = A.h ? B : A;
+        if (V.c > H.lo + 1 && V.c < H.hi - 1 && H.c > V.lo + 1 && H.c < V.hi - 1) cross++;
+      }
+    }
+  }
+  nodes.forEach(n => {
+    const l = n.X - n.w / 2 + 2, r = n.X + n.w / 2 - 2, t = n.Y - n.h / 2 + 2, b = n.Y + n.h / 2 - 2;
+    segs.forEach(s => {
+      if ((s.first && s.e.from === n) || (s.last && s.e.to === n)) return;
+      const hit = s.h ? (s.c > t && s.c < b && s.hi > l && s.lo < r) : (s.c > l && s.c < r && s.hi > t && s.lo < b);
+      if (hit) intr++;
+    });
+  });
+  return { score: cross * 120 + over * 4 + intr * 600 + bends * 6 + len * 0.04, cross, over: Math.round(over), intr };
+}
+
+/* ===================== 自動配置（階層型レイアウト） =====================
+ * 複数の配置パターン（opt）で layoutCore を実行し、scoreGeometry が最小のものを採用する。
+ *   opt.seed : 各階層の初期並び順（0:深さ優先 1:深さ優先・逆順 2:入力順 3:幅優先）
+ *   opt.back : 戻り線の回し方（dummy:図の中を通す near/right/left:図の外側に回す）
+ *   opt.flat : 判断の分岐先を横に並べる方針（0:しない 1:やり直し分岐を右 4:やり直し分岐を左右自動 2/3:先頭/末尾の分岐）
+ * layoutCore 内部は交差軸 x（TB なら横）／主軸 m（TB なら縦）で計算し、最後に画面座標 X/Y へ変換する。
+ */
+const FLAT_NONE = 0, FLAT_LOOP_RIGHT = 1, FLAT_FIRST = 2, FLAT_LAST = 3, FLAT_LOOP_AUTO = 4;
+const PORT_GAP = 16;          // ノード端から最初の折れまでの距離
+
+function layout(model, dir) {
+  const n = model.nodes.length;
+  const seeds = n > 150 ? [0] : n > 80 ? [0, 1] : [0, 1, 2, 3];
+  const backs = model.edges.length > 400 ? ['dummy'] : ['dummy', 'near', 'right', 'left'];
+  const flats = n > 80 ? [FLAT_NONE, FLAT_LOOP_RIGHT]
+    : n > 40 ? [FLAT_NONE, FLAT_LOOP_RIGHT, FLAT_LOOP_AUTO]
+    : [FLAT_NONE, FLAT_LOOP_RIGHT, FLAT_LOOP_AUTO, FLAT_FIRST, FLAT_LAST];
+  let best = null;
+  for (const flat of flats) for (const seed of seeds) for (const back of backs) {
+    const opt = { seed, back, flat };
+    let res;
+    try { res = layoutCore(model, dir, opt); } catch (err) { continue; }
+    const sc = scoreGeometry(model.nodes, res.edges);
+    if (!best || sc.score < best.score - 0.01) best = { opt, score: sc.score };
+  }
+  // 最良パターンで再計算（ノード・線に座標を書き戻すため）
+  return layoutCore(model, dir, best ? best.opt : { seed: 0, back: 'dummy', flat: FLAT_NONE });
+}
+
+function layoutCore(model, dir, opt) {
+  const G = initGraph(model, dir, opt);
+  breakCycles(G);
+  if (opt.flat) markFlatBranches(G);
+  assignLayers(G);
+  buildChains(G);
+  orderLayers(G);
+  placeCrossAxis(G);
+  assignPorts(G);
+  assignMainAxis(G);
+  routeEdges(G);
+  return finalizeLayout(G, model);
+}
+
+/* --- 0) 作業用の状態を初期化 --- */
+function initGraph(model, dir, opt) {
+  const TB = dir === 'TB';
+  const nodes = model.nodes;
+  nodes.forEach(n => {
+    measureNode(n);
+    n.cross = TB ? n.w : n.h; n.main = TB ? n.h : n.w;
+    n.isDummy = false; n.up = []; n.down = []; n.layer = 0; n.softUp = null; n.softDown = null;
+  });
+  const edges = model.edges.filter(e => e.from !== e.to);
+  edges.forEach(e => {
+    e.reversed = false; e.flatCand = e.flat = e.direct = e.lshape = e.labelMid = false; e.flatSide = null;
+  });
+  return {
+    TB, opt, nodes, edges, selfLoops: model.edges.filter(e => e.from === e.to),
+    verts: null, layers: null, maxL: 0, sep: null,
+    usedSide: new Map(),            // node -> { left/right/top/bottom: true | 'flat' }  既に使っている左右の頂点
+    fwdEdges: null, outEdges: null, gapBends: null
+  };
+}
+const usedOf = (G, n) => G.usedSide.get(n) || {};
+function markSide(G, n, side, val = true) {
+  if (!G.usedSide.has(n)) G.usedSide.set(n, {});
+  G.usedSide.get(n)[side] = val;
+}
+/* 位置決めで考慮する隣接（1段だけ戻る線の引っ張りは無視する） */
+function hardNeighbors(v, key) {
+  const soft = key === 'up' ? v.softUp : v.softDown;
+  return soft ? v[key].filter(w => !soft.has(w)) : v[key];
+}
+
+/* --- 1) 閉路の除去：深さ優先探索で戻り辺を見つけ、向きを反転して扱う --- */
+function breakCycles(G) {
+  const { nodes, edges } = G;
+  const outAdj = new Map(nodes.map(n => [n, []]));
+  const indeg = new Map(nodes.map(n => [n, 0]));
+  edges.forEach(e => { outAdj.get(e.from).push(e); indeg.set(e.to, indeg.get(e.to) + 1); });
+  const visitState = new Map();     // 1:探索中 2:完了
+  const dfs = u => {
+    visitState.set(u, 1);
+    for (const e of outAdj.get(u)) {
+      const s = visitState.get(e.to);
+      if (s === 1) e.reversed = true; else if (!s) dfs(e.to);
+    }
+    visitState.set(u, 2);
+  };
+  [...nodes.filter(n => n.type === 'start'), ...nodes.filter(n => indeg.get(n) === 0), ...nodes]
+    .forEach(r => { if (!visitState.get(r)) dfs(r); });
+}
+
+/* --- 2) 判断の分岐先のうち、そこにしか入口が無いものを判断と同じ階層（横）に並べる候補にする --- */
+function markFlatBranches(G) {
+  const { nodes, edges, opt } = G;
+  const fParent = new Set(), fChild = new Set();
+  const fwdOut = new Map(nodes.map(n => [n, []])), fwdIn = new Map(nodes.map(n => [n, []]));
+  edges.forEach(e => { if (!e.reversed) { fwdOut.get(e.from).push(e); fwdIn.get(e.to).push(e); } });
+  const ancestors = D => {                         // D とその上流
+    const set = new Set([D]), q = [D];
+    while (q.length) { const x = q.shift(); fwdIn.get(x).forEach(e => { if (!set.has(e.from)) { set.add(e.from); q.push(e.from); } }); }
+    return set;
+  };
+  // C から数手以内に、D またはその上流へ戻る線があるか（＝やり直し用の分岐）
+  const loopsBack = (C, anc) => {
+    const seen = new Set([C]); let q = [C];
+    for (let d = 0; d < 4 && q.length; d++) {
+      const nq = [];
+      for (const x of q) {
+        if (edges.some(e => e.reversed && e.from === x && anc.has(e.to))) return true;
+        fwdOut.get(x).forEach(e => { if (!seen.has(e.to)) { seen.add(e.to); nq.push(e.to); } });
+      }
+      q = nq;
+    }
+    return false;
+  };
+  nodes.filter(n => n.type === 'decision').forEach(D => {
+    if (fChild.has(D)) return;
+    const fwd = fwdOut.get(D);
+    if (fwd.length < 2) return;                    // 下へ続く分岐が残るときだけ横に出す
+    const cand = fwd.filter(e => e.to.type !== 'start' && e.to.type !== 'end'
+      && !fParent.has(e.to) && !fChild.has(e.to) && fwdIn.get(e.to).length === 1);
+    if (!cand.length) return;
+    let e;
+    if (opt.flat === FLAT_LOOP_RIGHT || opt.flat === FLAT_LOOP_AUTO) { const anc = ancestors(D); e = cand.find(c => loopsBack(c.to, anc)); }
+    else e = opt.flat === FLAT_FIRST ? cand[0] : cand[cand.length - 1];
+    if (!e) return;
+    e.flatCand = true; fParent.add(D); fChild.add(e.to);
+  });
+}
+
+/* --- 3) 階層割当（最長パス。横並び候補は同じ階層） --- */
+function assignLayers(G) {
+  const { nodes, edges } = G;
+  const dIn = new Map(nodes.map(n => [n, []])), dOut = new Map(nodes.map(n => [n, []]));
+  edges.forEach(e => {
+    e.u = e.reversed ? e.to : e.from;              // u: 上側（階層の小さい側）
+    e.v = e.reversed ? e.from : e.to;              // v: 下側
+    dOut.get(e.u).push(e); dIn.get(e.v).push(e);
+  });
+  const cnt = new Map(nodes.map(n => [n, dIn.get(n).length]));
+  const queue = nodes.filter(n => cnt.get(n) === 0), topo = [];
+  while (queue.length) {
+    const u = queue.shift(); topo.push(u);
+    for (const e of dOut.get(u)) {
+      e.v.layer = Math.max(e.v.layer, u.layer + (e.flatCand ? 0 : 1));
+      cnt.set(e.v, cnt.get(e.v) - 1);
+      if (cnt.get(e.v) === 0) queue.push(e.v);
+    }
+  }
+  // 入力のない補助ノード（DB等）は接続先の直前の階層へ寄せる
+  for (let i = topo.length - 1; i >= 0; i--) {
+    const n = topo[i];
+    if (n.type !== 'start' && dIn.get(n).length === 0 && dOut.get(n).length > 0)
+      n.layer = Math.min(...dOut.get(n).map(e => e.v.layer)) - 1;
+  }
+  edges.forEach(e => { e.flat = e.flatCand && e.u.layer === e.v.layer; });
+}
+
+/* --- 4) 階層をまたぐ線にダミー頂点を挿入し、各線の頂点列（chain）を作る --- */
+function buildChains(G) {
+  const { nodes, edges, opt } = G;
+  const verts = [...nodes];
+  edges.forEach(e => {
+    if (e.flat) { e.outside = false; e.chain = [e.u, e.v]; return; }   // 横並び：同じ階層なので上下の接続なし
+    e.outside = e.reversed && opt.back !== 'dummy';                    // 図の外側に回す戻り線
+    if (e.outside) { e.chain = null; return; }
+    const chain = [e.u];
+    for (let l = e.u.layer + 1; l < e.v.layer; l++) {
+      const d = { isDummy: true, layer: l, cross: DUMMY_W, main: 0, up: [], down: [], edge: e };
+      verts.push(d); chain.push(d);
+    }
+    chain.push(e.v); e.chain = chain;
+    for (let i = 0; i < chain.length - 1; i++) { chain[i].down.push(chain[i + 1]); chain[i + 1].up.push(chain[i]); }
+    if (opt.flat && e.reversed && chain.length === 2) {
+      (e.u.softDown = e.u.softDown || new Set()).add(e.v);
+      (e.v.softUp = e.v.softUp || new Set()).add(e.u);
+    }
+  });
+  G.verts = verts;
+  G.maxL = Math.max(0, ...verts.map(v => v.layer));
+}
+
+/* --- 5) 各階層内の並び順（初期順 → 重心法 → 隣接入替え → 横並びペアを隣接） --- */
+function orderLayers(G) {
+  const { nodes, verts, edges, opt, maxL } = G;
+  let layers = Array.from({ length: maxL + 1 }, () => []);
+  const renumber = () => layers.forEach(L => L.forEach((v, i) => v.order = i));
+
+  const seen = new Set();
+  const visit = v => { if (seen.has(v)) return; seen.add(v); layers[v.layer].push(v); (opt.seed === 1 ? [...v.down].reverse() : v.down).forEach(visit); };
+  if (opt.seed === 2) verts.forEach(v => layers[v.layer].push(v));          // 入力順
+  else if (opt.seed === 3) {                                                // 幅優先
+    const q = nodes.filter(v => !v.up.length).sort((a, b) => a.layer - b.layer);
+    q.forEach(v => seen.add(v));
+    while (q.length) { const v = q.shift(); layers[v.layer].push(v); v.down.forEach(w => { if (!seen.has(w)) { seen.add(w); q.push(w); } }); }
+    verts.forEach(v => { if (!seen.has(v)) { seen.add(v); layers[v.layer].push(v); } });
+  } else {                                                                  // 深さ優先
+    [...nodes].sort((a, b) => a.layer - b.layer).forEach(visit);
+    verts.forEach(visit);
+  }
+  renumber();
+
+  const crossings = () => {
+    let c = 0;
+    for (let l = 0; l < maxL; l++) {
+      const segs = [];
+      layers[l].forEach(v => v.down.forEach(w => segs.push([v.order, w.order])));
+      for (let i = 0; i < segs.length; i++)
+        for (let j = i + 1; j < segs.length; j++)
+          if ((segs[i][0] - segs[j][0]) * (segs[i][1] - segs[j][1]) < 0) c++;
+    }
+    return c;
+  };
+  const reorder = (L, key) => {
+    const bc = new Map();
+    L.forEach(v => { const nb = v[key]; bc.set(v, nb.length ? nb.reduce((s, w) => s + w.order, 0) / nb.length : v.order); });
+    L.sort((a, b) => (bc.get(a) - bc.get(b)) || (a.order - b.order));
+    L.forEach((v, i) => v.order = i);
+  };
+  // 重心法：上下交互に並べ替え、交差が最少の並びを残す
+  let best = crossings(), bestOrder = layers.map(L => L.slice());
+  for (let it = 0; it < 24 && best > 0; it++) {
+    if (it % 2 === 0) for (let l = 1; l <= maxL; l++) reorder(layers[l], 'up');
+    else for (let l = maxL - 1; l >= 0; l--) reorder(layers[l], 'down');
+    const c = crossings();
+    if (c < best) { best = c; bestOrder = layers.map(L => L.slice()); }
+  }
+  layers = bestOrder;
+  renumber();
+
+  // 隣接入替え（transpose）で交差をさらに削減
+  const pairCross = (a, b) => {
+    let c = 0;
+    for (const key of ['up', 'down']) for (const x of a[key]) for (const y of b[key]) if (x.order > y.order) c++;
+    return c;
+  };
+  for (let pass = 0, improved = true; improved && pass < 12; pass++) {
+    improved = false;
+    layers.forEach(L => {
+      for (let i = 0; i < L.length - 1; i++) {
+        const a = L[i], b = L[i + 1];
+        if (pairCross(b, a) < pairCross(a, b)) {
+          L[i] = b; L[i + 1] = a; b.order = i; a.order = i + 1; improved = true;
+        }
+      }
+    });
+  }
+
+  // 横並びペアは判断のすぐ隣に置く
+  edges.filter(e => e.flat).forEach(e => {
+    const D = e.from, C = e.to, L = layers[D.layer], right = opt.flat === FLAT_LOOP_RIGHT ? true : C.order > D.order;
+    L.splice(L.indexOf(C), 1);
+    L.splice(L.indexOf(D) + (right ? 1 : 0), 0, C);
+    L.forEach((v, i) => v.order = i);
+    e.flatSide = right ? 'right' : 'left';
+  });
+  G.layers = layers;
+}
+
+/* --- 6) 交差軸（TB なら横）の座標 --- */
+function placeCrossAxis(G) {
+  const { TB, edges, layers, maxL } = G;
+  // 横並びペアの間隔（ラベルが収まる幅）
+  const flatGap = new Map();
+  edges.filter(e => e.flat).forEach(e => {
+    let lw = 0;
+    if (e.label) { const ls = wrapText(e.label, 160); lw = TB ? Math.max(...ls.map(l => tw(l, 12))) + 10 : ls.length * 16 + 4; }
+    const g = Math.max(NODE_GAP + 30, lw + 70);
+    flatGap.set(e.from.id + '|' + e.to.id, g); flatGap.set(e.to.id + '|' + e.from.id, g);
+  });
+  // 隣り合う 2 頂点の中心間の最小距離
+  const sep = G.sep = (a, b) => {
+    let g = (a.isDummy || b.isDummy) ? DUMMY_GAP : NODE_GAP;
+    if (!a.isDummy && !b.isDummy && flatGap.size) g = Math.max(g, flatGap.get(a.id + '|' + b.id) || 0);
+    return a.cross / 2 + b.cross / 2 + g;
+  };
+  // 初期配置：各階層を中央揃えで詰めて並べる
+  layers.forEach(L => {
+    let x = 0;
+    L.forEach((v, i) => { if (i > 0) x += sep(L[i - 1], v); v.x = x; });
+    L.forEach(v => v.x -= x / 2);
+  });
+  // 希望位置に近づけつつ、間隔の制約を満たす位置に置く（左詰めと右詰めの平均）
+  const place = (L, desired) => {
+    const n = L.length; if (!n) return;
+    const a = new Array(n), b = new Array(n);
+    a[0] = desired[0];
+    for (let i = 1; i < n; i++) a[i] = Math.max(desired[i], a[i - 1] + sep(L[i - 1], L[i]));
+    b[n - 1] = desired[n - 1];
+    for (let i = n - 2; i >= 0; i--) b[i] = Math.min(desired[i], b[i + 1] - sep(L[i], L[i + 1]));
+    L.forEach((v, i) => v.x = (a[i] + b[i]) / 2);
+  };
+  const avgX = arr => arr.reduce((s, w) => s + w.x, 0) / arr.length;
+  for (let it = 0; it < 20; it++) {
+    const down = it % 2 === 0, both = it >= 14;
+    for (let s = 0; s <= maxL; s++) {
+      const L = layers[down ? s : maxL - s];
+      place(L, L.map(v => {
+        const nb = both ? [...hardNeighbors(v, 'up'), ...hardNeighbors(v, 'down')] : hardNeighbors(v, down ? 'up' : 'down');
+        return nb.length ? avgX(nb) : v.x;
+      }));
+    }
+  }
+  // 一対一で繋がる要素は可能な限り一直線に揃える
+  const tryAlign = (v, x) => {
+    const L = layers[v.layer], i = v.order;
+    const lo = i > 0 ? L[i - 1].x + sep(L[i - 1], v) : -Infinity;
+    const hi = i < L.length - 1 ? L[i + 1].x - sep(v, L[i + 1]) : Infinity;
+    if (x >= lo - 0.01 && x <= hi + 0.01) v.x = x;
+  };
+  for (let pass = 0; pass < 4; pass++) {
+    for (let l = 1; l <= maxL; l++) layers[l].forEach(v => {
+      const u = hardNeighbors(v, 'up');
+      if (u.length === 1 && hardNeighbors(u[0], 'down').length === 1) tryAlign(v, u[0].x);
+    });
+    for (let l = maxL - 1; l >= 0; l--) layers[l].forEach(v => {
+      const d = hardNeighbors(v, 'down');
+      if (d.length === 1 && hardNeighbors(d[0], 'up').length === 1) tryAlign(v, d[0].x);
+    });
+  }
+}
+
+/* --- 7) 接続ポート（どの辺のどこから出入りするか）の決定 ---
+ * uPort: 上側ノード u の接続点、vPort: 下側ノード v の接続点。kind=top/bottom/left/right、off=辺に沿ったずれ */
+function assignPorts(G) {
+  const { edges } = G;
+  edges.forEach(e => { e.uPort = { kind: 'bottom', off: 0 }; e.vPort = { kind: 'top', off: 0 }; });
+  G.fwdEdges = edges.filter(e => !e.outside);
+  G.outEdges = edges.filter(e => e.outside);
+  assignFlatPorts(G);
+  if (G.outEdges.length) assignOutsideChannels(G);
+  G.nodes.filter(n => n.type === 'decision').forEach(D => assignDecisionPorts(G, D));
+  if (G.opt.flat) assignLShapePorts(G);
+  spreadPorts(G);
+  alignFlatOffsets(G);
+  computeEndXs(G);
+}
+
+/* 横並び：向かい合う左右の頂点どうしを結ぶ */
+function assignFlatPorts(G) {
+  G.edges.filter(e => e.flat).forEach(e => {
+    const sd = e.flatSide, o = opposite(sd);
+    e.uPort = { kind: sd, off: 0 }; e.vPort = { kind: o, off: 0 }; e.labelMid = true;
+    markSide(G, e.from, sd, 'flat'); markSide(G, e.to, o, 'flat');
+  });
+}
+
+/* 図の外側に回す戻り線：回す側・出入り口・縦の通り道（チャネル）の位置 */
+function assignOutsideChannels(G) {
+  const { verts, layers, outEdges, opt } = G;
+  const allX = verts.map(v => v.x), midX = (Math.min(...allX) + Math.max(...allX)) / 2;
+  const extreme = (n, s) => { const L = layers[n.layer]; return s === 'right' ? n.order === L.length - 1 : n.order === 0; };
+  outEdges.forEach(e => {
+    const S = e.from, Tn = e.to;                  // S: 戻り線の出発（下側）、Tn: 戻り先（上側）
+    e.side = opt.back === 'near' ? (((S.x + Tn.x) / 2) >= midX ? 'right' : 'left') : opt.back;
+    const sExitSide = extreme(S, e.side) && !usedOf(G, S)[e.side];
+    const tEnterSide = extreme(Tn, e.side) && !usedOf(G, Tn)[e.side];
+    if (sExitSide) markSide(G, S, e.side);
+    if (tEnterSide) markSide(G, Tn, e.side);
+    // e.u = 上側(Tn), e.v = 下側(S)
+    e.uPort = tEnterSide ? { kind: e.side } : { kind: 'top', off: 0 };
+    e.vPort = sExitSide ? { kind: e.side } : { kind: 'bottom', off: 0 };
+  });
+  // チャネル位置：範囲の短い線ほど内側
+  const sorted = outEdges.slice().sort((a, b) => (a.v.layer - a.u.layer) - (b.v.layer - b.u.layer));
+  const done = [];
+  sorted.forEach(e => {
+    const lo = e.u.layer, hi = e.v.layer, s = sideSign(e.side);
+    let ext = -Infinity;
+    for (let l = lo; l <= hi; l++) layers[l].forEach(v => { ext = Math.max(ext, s * v.x + v.cross / 2 + (v.type === 'decision' ? 16 : 0)); });
+    let c = ext + 28;
+    done.forEach(f => { if (f.side === e.side && !(f.v.layer < lo || f.u.layer > hi)) c = Math.max(c, s * f.chX + 16); });
+    e.chX = s * c; done.push(e);
+  });
+}
+
+/* 判断：戻り線・分岐線を左右の頂点に振り分ける */
+function assignDecisionPorts(G, D) {
+  const { fwdEdges, layers, opt } = G;
+  const nextX = e => e.reversed ? e.chain[e.chain.length - 2].x : e.chain[1].x;   // 判断から見た次の頂点の位置
+  const outs = fwdEdges.filter(e => e.from === D && !e.flat), used = { ...usedOf(G, D) };
+  // 判断から出る戻り線は左右の頂点から（空いていなければ上の頂点のまま）
+  outs.filter(e => e.reversed).forEach(e => {
+    const side = nextX(e) >= D.x ? 'right' : 'left';
+    if (opt.flat && used[side]) return;
+    e.vPort = { kind: side }; used[side] = true;
+  });
+  // 1段下から戻ってくる線は判断の左右頂点に入れる。下側ノードも向かい合う横から出せれば縦1本で結ぶ
+  if (opt.flat) fwdEdges.forEach(e => {
+    if (!e.reversed || e.u !== D || e.chain.length !== 2) return;
+    const v = e.v, sd = v.x >= D.x ? 'right' : 'left', sg = sideSign(sd);
+    if (used[sd] && used[sd] !== 'flat') return;
+    e.uPort = { kind: sd, off: 0 }; if (!used[sd]) used[sd] = true;
+    markSide(G, D, sd, usedOf(G, D)[sd] || true);
+    const o = opposite(sd);
+    const nbD = layers[D.layer][D.order + sg], nbV = layers[v.layer][v.order - sg];
+    // 縦線を置ける範囲（判断の頂点の外側〜下側ノードの手前）
+    let lo = sg * D.x + D.cross / 2 + 16, hi = sg * v.x - v.cross / 2 - 14;
+    if (nbD) hi = Math.min(hi, sg * nbD.x - nbD.cross / 2 - 10);
+    if (nbV) lo = Math.max(lo, sg * nbV.x + nbV.cross / 2 + 10);
+    if (lo <= hi && !usedOf(G, v)[o]) {
+      e.direct = true; e.directX = sg * Math.min(hi, lo + 6); e.vPort = { kind: o, off: 0 }; markSide(G, v, o);
+    }
+  });
+  // 下へ向かう分岐が複数あれば、端の分岐を左右の頂点から出す
+  const fwd = outs.filter(e => !e.reversed).sort((a, b) => nextX(a) - nextX(b));
+  fwdEdges.forEach(e => { if (e.to === D && e.reversed && isSide(e.vPort.kind)) used[e.vPort.kind] = true; });
+  if (fwd.length >= 2) {
+    if (!used.left && nextX(fwd[0]) < D.x - 10) fwd[0].uPort = { kind: 'left' };
+    const last = fwd[fwd.length - 1];
+    if (!used.right && nextX(last) > D.x + 10) last.uPort = { kind: 'right' };
+  }
+}
+
+/* 1段下の横方向から戻る線は、処理の横から入れて L 字で結ぶ */
+function assignLShapePorts(G) {
+  const { fwdEdges, layers } = G;
+  fwdEdges.forEach(e => {
+    if (!e.reversed || e.flat || e.direct || e.chain.length !== 2 || e.u.type === 'decision') return;
+    if (e.uPort.kind !== 'bottom' || e.vPort.kind !== 'top') return;
+    const u = e.u, v = e.v, sd = v.x >= u.x ? 'right' : 'left', sg = sideSign(sd);
+    if (sg * (v.x - u.x) < u.cross / 2 + 24 || usedOf(G, u)[sd]) return;
+    const nb = layers[u.layer][u.order + sg];
+    if (nb && sg * (nb.x - sg * nb.cross / 2) < sg * v.x + 12) return;
+    e.uPort = { kind: sd, off: 0 }; e.lshape = true; markSide(G, u, sd);
+  });
+}
+
+/* 同じ辺に複数の線が接続する場合は、接続点を辺に沿ってずらす（判断・結合子も含む） */
+function spreadPorts(G) {
+  const { nodes, edges } = G;
+  nodes.forEach(n => {
+    for (const kind of ['top', 'bottom', 'left', 'right']) {
+      const side = isSide(kind);
+      const list = [];
+      edges.forEach(e => {
+        // x: 相手側の交差軸位置、l: 相手ノードの階層（左右の辺では上下の並び順に使用）
+        if (e.outside) {
+          if (e.u === n && e.uPort.kind === kind) list.push({ p: e.uPort, x: e.chX, l: e.v.layer });
+          if (e.v === n && e.vPort.kind === kind) list.push({ p: e.vPort, x: e.chX, l: e.u.layer });
+          return;
+        }
+        if (e.u === n && e.uPort.kind === kind) list.push({ p: e.uPort, x: e.chain[1].x, l: e.v.layer });
+        if (e.v === n && e.vPort.kind === kind) list.push({ p: e.vPort, x: e.chain[e.chain.length - 2].x, l: e.u.layer });
+      });
+      if (list.length < 2) continue;
+      if (side) list.sort((a, b) => (a.l - b.l) || (a.x - b.x));
+      else list.sort((a, b) => a.x - b.x);
+      const span = side ? (n.type === 'decision' || n.type === 'connector' ? portSpan(n, n.main, list.length) : Math.min(n.main - 16, (list.length - 1) * 12))
+                        : portSpan(n, n.cross, list.length);
+      list.forEach((it, i) => it.p.off = spreadOffset(span, i, list.length));
+    }
+  });
+}
+
+/* 横並びの線は、両端の高さを揃えて水平にする（共有していない側を合わせる） */
+function alignFlatOffsets(G) {
+  const { edges } = G;
+  const sharesPort = (e, n, kind) => edges.some(x => x !== e && ((x.u === n && x.uPort.kind === kind) || (x.v === n && x.vPort.kind === kind)));
+  edges.filter(e => e.flat).forEach(e => {
+    if (!sharesPort(e, e.v, e.vPort.kind)) e.vPort.off = e.uPort.off;
+    else if (!sharesPort(e, e.u, e.uPort.kind)) e.uPort.off = e.vPort.off;
+  });
+}
+
+/* 階層をまたぐ線の、各頂点での交差軸位置（端点は接続ポートに合わせる） */
+function computeEndXs(G) {
+  const { fwdEdges, layers } = G;
+  const portX = (n, p, nx) => {
+    if (isSide(p.kind)) {
+      const s = sideSign(p.kind);
+      const nb = layers[n.layer][n.order + s];
+      const lim = n.x + s * (n.cross / 2 + 16);
+      let x = s > 0 ? Math.max(nx, lim) : Math.min(nx, lim);
+      if (nb) x = s > 0 ? Math.min(x, nb.x - nb.cross / 2 - 8) : Math.max(x, nb.x + nb.cross / 2 + 8);
+      return s > 0 ? Math.max(x, lim) : Math.min(x, lim);
+    }
+    return n.x + (p.off || 0);
+  };
+  fwdEdges.forEach(e => {
+    const k = e.chain.length - 1;
+    e.xs = e.chain.map(v => v.x);
+    e.xs[0] = portX(e.u, e.uPort, e.chain[1].x);
+    e.xs[k] = portX(e.v, e.vPort, e.chain[k - 1].x);
+  });
+}
+
+/* --- 8) 主軸（TB なら縦）の座標：階層間の折れ位置（チャネル）を割り当て、その本数に応じて間隔を広げる --- */
+function assignMainAxis(G) {
+  const { fwdEdges, outEdges, layers, verts, maxL } = G;
+  // gapBends[g] : 階層 g-1 と g の間（g=0 は最上部の外側、g=maxL+1 は最下部の外側）
+  const gapBends = Array.from({ length: maxL + 2 }, () => []);
+  fwdEdges.forEach(e => {
+    e.mids = [];
+    if (e.flat || e.direct || e.lshape) return;
+    for (let j = 0; j < e.chain.length - 1; j++) {
+      const a = e.xs[j], b = e.xs[j + 1];
+      e.mids[j] = null;
+      if (Math.abs(a - b) > 0.5) gapBends[e.u.layer + j + 1].push({ e, j, lo: Math.min(a, b), hi: Math.max(a, b) });
+    }
+  });
+  outEdges.forEach(e => {
+    e.bend = {};
+    if (e.vPort.kind === 'bottom') {      // 下側ノードの下から出てチャネルへ
+      const x = e.v.x + (e.vPort.off || 0);
+      gapBends[e.v.layer + 1].push({ e, lo: Math.min(x, e.chX), hi: Math.max(x, e.chX), set: y => e.bend.bottom = y });
+    }
+    if (e.uPort.kind === 'top') {         // 上側ノードの上へ回り込んで入る
+      const x = e.u.x + (e.uPort.off || 0);
+      gapBends[e.u.layer].push({ e, lo: Math.min(x, e.chX), hi: Math.max(x, e.chX), set: y => e.bend.top = y });
+    }
+  });
+  // 区間が重ならない折れ同士は同じチャネルを共有する
+  const gapH = [], gapCh = [];
+  gapBends.forEach((list, g) => {
+    list.sort((p, q) => (p.lo - q.lo) || (p.hi - q.hi));
+    const chEnd = [];
+    list.forEach(b => {
+      let c = chEnd.findIndex(end => end < b.lo - 8);
+      if (c < 0) { c = chEnd.length; chEnd.push(b.hi); } else chEnd[c] = b.hi;
+      b.ch = c;
+    });
+    gapCh[g] = Math.max(1, chEnd.length);
+    const inner = g > 0 && g <= maxL;
+    gapH[g] = inner ? Math.max(LAYER_GAP, (chEnd.length + 1) * 14 + 16) : (chEnd.length ? (chEnd.length + 1) * 14 + 10 : 0);
+  });
+  const thick = layers.map(L => Math.max(16, ...L.filter(v => !v.isDummy).map(v => v.main)));
+  const center = []; let m = gapH[0];
+  for (let l = 0; l <= maxL; l++) { center[l] = m + thick[l] / 2; m += thick[l] + (l < maxL ? gapH[l + 1] : 0); }
+  verts.forEach(v => v.m = center[v.layer]);
+  gapBends.forEach((list, g) => {
+    const top = g === 0 ? 0 : center[g - 1] + thick[g - 1] / 2;
+    list.forEach(b => {
+      const y = top + gapH[g] * (b.ch + 1) / (gapCh[g] + 1);
+      if (b.set) b.set(y); else b.e.mids[b.j] = y;
+    });
+  });
+}
+
+/* --- 9) 線の経路（交差軸/主軸の座標系） --- */
+function routeEdges(G) {
+  const { TB, fwdEdges, outEdges, selfLoops } = G;
+  const portPoint = (n, p, isUpper) => {
+    const off = p.off || 0;
+    if (isSide(p.kind)) return [n.x + sideSign(p.kind) * boundaryDist(n, n.cross / 2, n.main / 2, off), n.m + off];
+    let half = boundaryDist(n, n.main / 2, n.cross / 2, off);
+    if (n.type === 'io' && !TB) half -= 7;
+    if (n.type === 'document' && TB && isUpper) half -= 8;
+    return [n.x + off, n.m + (isUpper ? half : -half)];
+  };
+  // 図の外側に回す戻り線：下側ノード → チャネル → 上側ノード
+  outEdges.forEach(e => {
+    const pts = [];
+    const p0 = portPoint(e.v, e.vPort, true);
+    if (e.vPort.kind === 'bottom') pts.push(p0, [p0[0], e.bend.bottom], [e.chX, e.bend.bottom]);
+    else pts.push(p0, [e.chX, p0[1]]);
+    const p1 = portPoint(e.u, e.uPort, false);
+    if (e.uPort.kind === 'top') pts.push([e.chX, e.bend.top], [p1[0], e.bend.top], p1);
+    else pts.push([e.chX, p1[1]], p1);
+    e.pathCM = pts;
+  });
+  fwdEdges.forEach(e => {
+    const k = e.chain.length - 1, pts = [];
+    if (e.flat || e.direct || e.lshape) {
+      const p0 = portPoint(e.u, e.uPort, true), p1 = portPoint(e.v, e.vPort, false);
+      if (e.flat) {                                   // 横一直線（高さが違えば中央で段差）
+        const mx = (p0[0] + p1[0]) / 2;
+        pts.push(p0, ...(Math.abs(p0[1] - p1[1]) > 0.5 ? [[mx, p0[1]], [mx, p1[1]]] : []), p1);
+      }
+      else if (e.direct) pts.push(p0, [e.directX, p0[1]], [e.directX, p1[1]], p1);   // 縦1本
+      else pts.push(p0, [p1[0], p0[1]], p1);                                          // L 字
+    } else {                                          // 通常：チャネルで折れながら下る
+      pts.push(portPoint(e.u, e.uPort, true));
+      if (isSide(e.uPort.kind)) pts.push([e.xs[0], e.u.m + (e.uPort.off || 0)]);
+      for (let j = 0; j < k; j++) {
+        const mid = e.mids[j];
+        if (mid == null) continue;
+        pts.push([e.xs[j], mid], [e.xs[j + 1], mid]);
+      }
+      if (isSide(e.vPort.kind)) pts.push([e.xs[k], e.v.m + (e.vPort.off || 0)]);
+      pts.push(portPoint(e.v, e.vPort, false));
+    }
+    e.pathCM = e.reversed ? pts.reverse() : pts;
+  });
+  const loopCount = new Map();
+  selfLoops.forEach(e => {
+    const n = e.from, i = loopCount.get(n) || 0; loopCount.set(n, i + 1);
+    e.pathCM = selfLoopPath(n, n.x, n.m, n.cross, n.main, i);
+  });
+}
+
+/* --- 10) 画面座標へ変換し、余白・タイトル分だけ平行移動 --- */
+function finalizeLayout(G, model) {
+  const { TB, nodes, edges, selfLoops } = G;
+  const T = TB ? (p => [p[0], p[1]]) : (p => [p[1], p[0]]);
+  const allEdges = [...edges, ...selfLoops];
+  nodes.forEach(n => { [n.X, n.Y] = T([n.x, n.m]); });
+  allEdges.forEach(e => { e.path = simplify(e.pathCM.map(T)); });
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const add = (x, y) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); };
+  nodes.forEach(n => { add(n.X - n.w / 2, n.Y - n.h / 2); add(n.X + n.w / 2, n.Y + n.h / 2); });
+  allEdges.forEach(e => e.path.forEach(p => add(p[0], p[1])));
+  if (!isFinite(minX)) { minX = minY = 0; maxX = maxY = 0; }
+  const titleH = model.title ? 36 : 0;
+  const dx = MARGIN - minX, dy = MARGIN + titleH - minY;
+  nodes.forEach(n => { n.X += dx; n.Y += dy; });
+  allEdges.forEach(e => e.path.forEach(p => { p[0] += dx; p[1] += dy; }));
+  const W = Math.max(maxX - minX + MARGIN * 2, model.title ? tw(model.title, 17, true) + MARGIN * 2 : 0, 200);
+  const H = maxY - minY + MARGIN * 2 + titleH;
+  return { x0: 0, y0: 0, W, H, edges: allEdges };
+}
+
+/* ===================== 手動配置レイアウト（x,y 指定時） ===================== */
+const SNAP = 10;
+const snap = v => Math.round(v / SNAP) * SNAP;
+
+/* 他ノードと重ならない位置を探す（交差軸方向にずらす） */
+function freeSpot(nodes, x, y, w, h, TB, excludeId) {
+  for (let i = 0; i < 60; i++) {
+    const b = { l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2 };
+    if (!nodes.some(n => n.id !== excludeId && n.X != null && overlaps(b, nbox(n), 20))) break;
+    if (TB) x += 40; else y += 30;
+  }
+  return [snap(x), snap(y)];
+}
+
+function manualLayout(model, dir) {
+  const TB = dir === 'TB';
+  const nodes = model.nodes;
+  nodes.forEach(n => { measureNode(n); n.X = n.fx; n.Y = n.fy; });
+
+  // 位置未指定ノードは、接続元の次（無ければ最下部）に配置
+  let pending = nodes.filter(n => n.X == null);
+  while (pending.length) {
+    let progressed = false;
+    for (const n of pending) {
+      const pe = model.edges.find(e => e.to === n && e.from.X != null);
+      if (!pe) continue;
+      const p = pe.from;
+      const [x, y] = TB ? [p.X, p.Y + p.h / 2 + 60 + n.h / 2] : [p.X + p.w / 2 + 70 + n.w / 2, p.Y];
+      [n.X, n.Y] = freeSpot(nodes, x, y, n.w, n.h, TB, n.id);
+      progressed = true;
+    }
+    pending = pending.filter(n => n.X == null);
+    if (!progressed && pending.length) {
+      const placed = nodes.filter(n => n.X != null);
+      const n = pending.shift();
+      if (!placed.length) { n.X = 0; n.Y = 0; }
+      else {
+        const minX = Math.min(...placed.map(p => nbox(p).l)), maxY = Math.max(...placed.map(p => nbox(p).b));
+        [n.X, n.Y] = freeSpot(nodes, minX + n.w / 2, maxY + 60 + n.h / 2, n.w, n.h, true, n.id);
+      }
+    }
+  }
+
+  // 接続線のルーティング（ノードを避ける経路を候補から選択）
+  const edges = model.edges.filter(e => e.from !== e.to);
+  const selfLoops = model.edges.filter(e => e.from === e.to);
+  const NORM = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] };
+  const PREF = TB ? { A: { bottom: 0, right: 12, left: 12, top: 60 }, B: { top: 0, left: 12, right: 12, bottom: 60 } }
+                  : { A: { right: 0, bottom: 12, top: 12, left: 60 }, B: { left: 0, top: 12, bottom: 12, right: 60 } };
+  const sidePt = (n, side, off) => {
+    const dv = boundaryDist(n, n.h / 2, n.w / 2, off), dh = boundaryDist(n, n.w / 2, n.h / 2, off);
+    switch (side) {
+      case 'top': return [n.X + off, n.Y - dv];
+      case 'bottom': return [n.X + off, n.Y + dv - (n.type === 'document' ? 8 : 0)];
+      case 'left': return [n.X - dh + (n.type === 'io' ? 7 : 0), n.Y + off];
+      default: return [n.X + dh - (n.type === 'io' ? 7 : 0), n.Y + off];
+    }
+  };
+  const segHits = (p, q, r) => {
+    if (Math.abs(p[1] - q[1]) < 0.01) { const y = p[1]; return y > r.t && y < r.b && Math.max(p[0], q[0]) > r.l && Math.min(p[0], q[0]) < r.r; }
+    const x = p[0]; return x > r.l && x < r.r && Math.max(p[1], q[1]) > r.t && Math.min(p[1], q[1]) < r.b;
+  };
+  const build = (v, a, b, offA, offB) => {
+    const p0 = sidePt(a, v.sa, offA), p1 = sidePt(b, v.sb, offB);
+    const n0 = NORM[v.sa], n1 = NORM[v.sb], S = 16;
+    // 判断・結合子でずらした接続点は外形の内側に寄るため、外接矩形の外まで引き出してから曲げる
+    const inset = (n, side, off) => {
+      if (!off || (n.type !== 'decision' && n.type !== 'connector')) return 0;
+      const vert = side === 'top' || side === 'bottom', half = vert ? n.h / 2 : n.w / 2;
+      return half - boundaryDist(n, half, vert ? n.w / 2 : n.h / 2, off);
+    };
+    const S0 = S + inset(a, v.sa, offA), S1 = S + inset(b, v.sb, offB);
+    const s0 = [p0[0] + n0[0] * S0, p0[1] + n0[1] * S0], s1 = [p1[0] + n1[0] * S1, p1[1] + n1[1] * S1];
+    let mid;
+    if (v.t === 'L1') mid = [[s0[0], s1[1]]];
+    else if (v.t === 'L2') mid = [[s1[0], s0[1]]];
+    else if (v.t === 'X') mid = [[v.c, s0[1]], [v.c, s1[1]]];
+    else mid = [[s0[0], v.c], [s1[0], v.c]];
+    return simplify([p0, s0, ...mid, s1, p1]);
+  };
+  const boxes = new Map(nodes.map(n => [n, nbox(n)]));
+  const routedSegs = [], usedPort = new Map();
+  const overlapLen = (p, q, owner) => {
+    let t = 0;
+    const h = Math.abs(p[1] - q[1]) < 0.01;
+    for (const sg of routedSegs) {
+      if (sg.h !== h) continue;
+      if (sg.from === owner.from && sg.first && owner.first) continue;
+      if (h ? Math.abs(sg.c - p[1]) > 4 : Math.abs(sg.c - p[0]) > 4) continue;
+      const a0 = h ? Math.min(p[0], q[0]) : Math.min(p[1], q[1]), a1 = h ? Math.max(p[0], q[0]) : Math.max(p[1], q[1]);
+      t += Math.max(0, Math.min(a1, sg.b) - Math.max(a0, sg.a));
+    }
+    return t;
+  };
+  edges.forEach(e => {
+    const a = e.from, b = e.to, A = boxes.get(a), B = boxes.get(b);
+    const shrink = r => ({ l: r.l + 1, r: r.r - 1, t: r.t + 1, b: r.b - 1 });
+    const obst = [shrink(A), shrink(B)];
+    nodes.forEach(n => { if (n !== a && n !== b) { const r = boxes.get(n); obst.push({ l: r.l - 6, r: r.r + 6, t: r.t - 6, b: r.b + 6 }); } });
+    const lo = { x: Math.min(A.l, B.l), y: Math.min(A.t, B.t) }, hi = { x: Math.max(A.r, B.r), y: Math.max(A.b, B.b) };
+    const xs = [hi.x + 24, lo.x - 24], ys = [hi.y + 24, lo.y - 24];
+    nodes.forEach(n => {
+      if (n === a || n === b) return;
+      const r = boxes.get(n);
+      if (r.b > lo.y - 40 && r.t < hi.y + 40) xs.push(r.l - 16, r.r + 16);
+      if (r.r > lo.x - 40 && r.l < hi.x + 40) ys.push(r.t - 16, r.b + 16);
+    });
+    let best = null;
+    for (const sa of ['bottom', 'right', 'left', 'top']) for (const sb of ['top', 'left', 'right', 'bottom']) {
+      const p0 = sidePt(a, sa, 0), p1 = sidePt(b, sb, 0);
+      const cx = (p0[0] + NORM[sa][0] * 16 + p1[0] + NORM[sb][0] * 16) / 2, cy = (p0[1] + NORM[sa][1] * 16 + p1[1] + NORM[sb][1] * 16) / 2;
+      const vars = [{ t: 'L1' }, { t: 'L2' }, { t: 'X', c: cx }, { t: 'Y', c: cy }];
+      xs.forEach(c => vars.push({ t: 'X', c })); ys.forEach(c => vars.push({ t: 'Y', c }));
+      for (const v of vars) {
+        v.sa = sa; v.sb = sb;
+        const pts = build(v, a, b, 0, 0);
+        let hits = 0, len = 0, ov = 0;
+        for (let i = 1; i < pts.length; i++) {
+          len += Math.abs(pts[i][0] - pts[i - 1][0]) + Math.abs(pts[i][1] - pts[i - 1][1]);
+          ov += overlapLen(pts[i - 1], pts[i], { from: a, first: i === 1 });
+          for (const r of obst) if (segHits(pts[i - 1], pts[i], r)) hits++;
+        }
+        // 端点の出入り方向チェック（外向きに出て外側から入る）
+        const d0 = [pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]], k = pts.length - 1, d1 = [pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]];
+        if (d0[0] * NORM[sa][0] + d0[1] * NORM[sa][1] <= 0 || d1[0] * NORM[sb][0] + d1[1] * NORM[sb][1] >= 0) hits += 5;
+        const portUse = (usedPort.get(a.id + '|' + sa) || 0) + (usedPort.get(b.id + '|' + sb) || 0);
+        const score = hits * 1000 + len + ov * 4 + (pts.length - 2) * 25 + PREF.A[sa] + PREF.B[sb] + portUse * 30;
+        if (!best || score < best.score) best = { score, v: { ...v } };
+      }
+    }
+    e.route = best.v; e.sA = { side: best.v.sa, off: 0 }; e.sB = { side: best.v.sb, off: 0 };
+    [a.id + '|' + best.v.sa, b.id + '|' + best.v.sb].forEach(k => usedPort.set(k, (usedPort.get(k) || 0) + 1));
+    const bp = build(best.v, a, b, 0, 0);
+    for (let i = 1; i < bp.length; i++) {
+      const p0 = bp[i - 1], q = bp[i], h = Math.abs(p0[1] - q[1]) < 0.01;
+      routedSegs.push({ h, c: h ? p0[1] : p0[0], a: h ? Math.min(p0[0], q[0]) : Math.min(p0[1], q[1]), b: h ? Math.max(p0[0], q[0]) : Math.max(p0[1], q[1]), from: a, first: i === 1 });
+    }
+  });
+
+  // 同じ辺に複数接続する場合は位置をずらす
+  const groups = new Map();
+  const push = (n, port, other) => {
+    const key = n.id + '|' + port.side;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ port, other, n });
+  };
+  edges.forEach(e => { push(e.from, e.sA, e.to); push(e.to, e.sB, e.from); });
+  groups.forEach(list => {
+    if (list.length < 2) return;
+    const horiz = list[0].port.side === 'top' || list[0].port.side === 'bottom';
+    list.sort((p, q) => horiz ? p.other.X - q.other.X : p.other.Y - q.other.Y);
+    const n = list[0].n, len = horiz ? n.w : n.h;
+    const span = portSpan(n, len, list.length);
+    list.forEach((it, i) => it.port.off = -span / 2 + span * i / (list.length - 1));
+  });
+  edges.forEach(e => { e.path = build(e.route, e.from, e.to, e.sA.off, e.sB.off); });
+  const lc = new Map();
+  selfLoops.forEach(e => {
+    const n = e.from, i = lc.get(n) || 0; lc.set(n, i + 1);
+    e.path = selfLoopPath(n, n.X, n.Y, n.w, n.h, i);
+  });
+
+  // 範囲
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const add = (x, y) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); };
+  nodes.forEach(n => { const b = nbox(n); add(b.l, b.t); add(b.r, b.b); });
+  model.edges.forEach(e => e.path.forEach(p => add(p[0], p[1])));
+  let titlePos = null;
+  if (model.title) { titlePos = [minX, minY - 18]; minY -= 36; maxX = Math.max(maxX, minX + tw(model.title, 17, true)); }
+  return { x0: minX - MARGIN, y0: minY - MARGIN, W: maxX - minX + MARGIN * 2, H: maxY - minY + MARGIN * 2, edges: model.edges, titlePos, manual: true };
+}
+
+/* ===================== 描画 ===================== */
+let current = null;
+
+function drawShape(g, n) {
+  const st = TYPE_STYLE[n.type];
+  const a = { fill: n.color || st.fill, stroke: n.borderColor || st.stroke, 'stroke-width': 1.6 };
+  const { X: x, Y: y, w, h } = n, x0 = x - w / 2, y0 = y - h / 2;
+  let textDy = 0;
+  switch (n.type) {
+    case 'start': case 'end':
+      el('rect', { x: x0, y: y0, width: w, height: h, rx: h / 2, ry: h / 2, ...a }, g); break;
+    case 'decision':
+      el('polygon', { points: `${x},${y0} ${x0 + w},${y} ${x},${y0 + h} ${x0},${y}`, ...a }, g); break;
+    case 'io': { const s = 14;
+      el('polygon', { points: `${x0 + s},${y0} ${x0 + w},${y0} ${x0 + w - s},${y0 + h} ${x0},${y0 + h}`, ...a }, g); break; }
+    case 'subprocess':
+      el('rect', { x: x0, y: y0, width: w, height: h, ...a }, g);
+      el('line', { x1: x0 + 10, y1: y0, x2: x0 + 10, y2: y0 + h, stroke: a.stroke, 'stroke-width': 1.4 }, g);
+      el('line', { x1: x0 + w - 10, y1: y0, x2: x0 + w - 10, y2: y0 + h, stroke: a.stroke, 'stroke-width': 1.4 }, g);
+      break;
+    case 'document': { const wv = 8; textDy = -wv / 2;
+      el('path', { d: `M${x0},${y0} H${x0 + w} V${y0 + h - wv} Q${x0 + w * 0.75},${y0 + h - wv * 2.6} ${x},${y0 + h - wv} Q${x0 + w * 0.25},${y0 + h + wv * 0.6} ${x0},${y0 + h - wv} Z`, ...a }, g);
+      break; }
+    case 'database': { const ry = 9; textDy = ry / 2;
+      el('path', { d: `M${x0},${y0 + ry} V${y0 + h - ry} A${w / 2},${ry} 0 0 0 ${x0 + w},${y0 + h - ry} V${y0 + ry} A${w / 2},${ry} 0 0 0 ${x0},${y0 + ry} Z`, ...a }, g);
+      el('ellipse', { cx: x, cy: y0 + ry, rx: w / 2, ry, ...a }, g);
+      break; }
+    case 'connector':
+      el('circle', { cx: x, cy: y, r: w / 2, ...a }, g); break;
+    default:
+      el('rect', { x: x0, y: y0, width: w, height: h, rx: 4, ry: 4, ...a }, g);
+  }
+  const t = el('text', { 'text-anchor': 'middle', 'font-size': FONT_SIZE, 'font-family': FONT_FAMILY, fill: n.textColor || '#111827' }, g);
+  const startY = y + textDy - (n.lines.length - 1) * LINE_H / 2;
+  n.lines.forEach((line, i) => {
+    const s = el('tspan', { x, y: r1(startY + i * LINE_H), 'dominant-baseline': 'central' }, t);
+    s.textContent = line;
+  });
+  const tip = el('title', null, g);
+  tip.textContent = `${n.label}\n[${n.id} / ${n.type}]${n.note ? '\n' + n.note : ''}`;
+}
+
+function draw(model, res) {
+  const vp = els.viewport;
+  vp.textContent = '';
+  const content = el('g', { id: 'content' }, vp);
+  const defs = el('defs', null, content);
+  const markers = new Map();
+  const markerFor = color => {
+    if (!markers.has(color)) {
+      const id = 'arrow' + markers.size;
+      const mk = el('marker', { id, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 10, markerHeight: 10, markerUnits: 'userSpaceOnUse', orient: 'auto' }, defs);
+      el('path', { d: 'M0,0 L10,5 L0,10 z', fill: color }, mk);
+      markers.set(color, id);
+    }
+    return `url(#${markers.get(color)})`;
+  };
+
+  if (model.title) {
+    const tp = res.titlePos || [MARGIN, MARGIN - 4];
+    const t = el('text', { x: tp[0], y: tp[1], 'font-size': 17, 'font-weight': 'bold', 'font-family': FONT_FAMILY, fill: '#111827' }, content);
+    t.textContent = model.title;
+  }
+
+  const gEdges = el('g', null, content), gNodes = el('g', null, content), gLabels = el('g', null, content);
+  res.edges.forEach(e => {
+    const color = e.color || EDGE_COLOR;
+    const g = el('g', { class: 'edge', 'data-from': e.from.id, 'data-to': e.to.id, 'data-idx': e.idx }, gEdges);
+    el('path', { class: 'edge-hit', d: roundedPath(e.path), fill: 'none', stroke: '#000', 'stroke-opacity': 0, 'stroke-width': 12 }, g);
+    el('path', { class: 'edge-line', d: roundedPath(e.path), fill: 'none', stroke: color, 'stroke-width': 1.6,
+      'stroke-dasharray': e.dashed ? '6 4' : null, 'marker-end': markerFor(color) }, g);
+    e.g = g;
+  });
+  model.nodes.forEach(n => {
+    const g = el('g', { class: 'node', 'data-id': n.id }, gNodes);
+    drawShape(g, n);
+    const hb = n.type === 'io' ? 7 : 0;
+    [['top', n.X, n.Y - n.h / 2], ['bottom', n.X, n.Y + n.h / 2], ['left', n.X - n.w / 2 + hb, n.Y], ['right', n.X + n.w / 2 - hb, n.Y]]
+      .forEach(([side, x, y]) => el('circle', { class: 'handle', 'data-side': side, cx: r1(x), cy: r1(y), r: 5 }, g));
+  });
+  res.edges.forEach(e => {
+    if (!e.label) return;
+    const lines = wrapText(e.label, 160);
+    const lw = Math.max(...lines.map(l => tw(l, 12))) + 10, lh = lines.length * 16 + 4;
+    const p = e.path, horiz = p.length > 1 && Math.abs(p[1][1] - p[0][1]) < 0.5;
+    const total = pathLength(p);
+    const dist = e.labelMid ? total / 2 : Math.min(Math.max(26, (horiz ? lw : lh) / 2 + 8), total / 2);
+    const [cx, cy] = pointAt(p, dist);
+    const g = el('g', { class: 'edge-label', 'data-from': e.from.id, 'data-to': e.to.id, 'data-idx': e.idx }, gLabels);
+    el('rect', { x: r1(cx - lw / 2), y: r1(cy - lh / 2), width: r1(lw), height: lh, rx: 3, fill: '#ffffff', 'fill-opacity': 0.92, stroke: '#e5e7eb' }, g);
+    const t = el('text', { 'text-anchor': 'middle', 'font-size': 12, 'font-family': FONT_FAMILY, fill: e.color || '#334155' }, g);
+    lines.forEach((l, i) => {
+      const s = el('tspan', { x: r1(cx), y: r1(cy - (lines.length - 1) * 8 + i * 16), 'dominant-baseline': 'central' }, t);
+      s.textContent = l;
+    });
+  });
+  current = { model, res };
+}
+
+/* ===================== 表示（ズーム・パン） ===================== */
+const view = { k: 1, x: 0, y: 0 };
+const applyView = () => { els.viewport.setAttribute('transform', `translate(${r1(view.x)},${r1(view.y)}) scale(${view.k})`); updateStatus(); };
+function zoomAt(f, px, py) {
+  const k = Math.min(4, Math.max(0.1, view.k * f));
+  view.x = px - (px - view.x) * (k / view.k);
+  view.y = py - (py - view.y) * (k / view.k);
+  view.k = k; applyView();
+}
+function fit() {
+  if (!current) return;
+  const r = els.svg.getBoundingClientRect();
+  const { W, H } = current.res;
+  const availH = Math.max(50, r.height - 28);
+  const k = Math.max(0.1, Math.min(1.5, (r.width - 20) / W, (availH - 20) / H));
+  const x0 = current.res.x0 || 0, y0 = current.res.y0 || 0;
+  view.k = k; view.x = (r.width - W * k) / 2 - x0 * k; view.y = Math.max(0, (availH - H * k) / 2) - y0 * k;
+  applyView();
+}
+function updateStatus() {
+  if (!current) return;
+  if (state.sel) return;
+  const m = current.model;
+  els.status.textContent = `ノード ${m.nodes.length} 件 ／ 線 ${m.edges.length} 本 ／ 表示倍率 ${Math.round(view.k * 100)}%　（ノードをクリック: 選択 ／ ノードをドラッグ: 移動 ／ ○からドラッグ: 線を引く ／ 右クリック: メニュー）`;
+}
+
+/* ===================== 編集状態 ===================== */
+const TYPE_NAMES = { start:'開始', end:'終了', process:'処理', decision:'判断', io:'入出力',
+  subprocess:'定義済み処理', document:'書類', database:'データベース', connector:'結合子' };
+const DEFAULT_LABEL = { start:'開始', end:'終了', process:'処理', decision:'条件？', io:'入出力',
+  subprocess:'定義済み処理', document:'書類', database:'DB', connector:'A' };
+const state = { doc: null, sel: null, undo: [], redo: [], lastText: null };
+els.props = $('props'); els.ctx = $('ctx');
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const isHex = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
+const toHex = c => {
+  if (isHex(c)) return c;
+  if (typeof c === 'string' && /^#[0-9a-f]{3}$/i.test(c)) return '#' + c.slice(1).split('').map(x => x + x).join('');
+  if (typeof c === 'string' && c) { mctx.fillStyle = '#000'; mctx.fillStyle = c; if (isHex(mctx.fillStyle)) return mctx.fillStyle; }
+  return null;
+};
+
+/* JSON を GUI 編集しやすい形へ正規化（next / links / source,target → edges[from,to]） */
+function normalizeDoc(d) {
+  if (!Array.isArray(d.nodes)) d.nodes = [];
+  let list = Array.isArray(d.edges) ? d.edges : (Array.isArray(d.links) ? d.links : []);
+  delete d.links;
+  list = list.map(e => {
+    if (!e || typeof e !== 'object') return e;
+    const o = { ...e };
+    if (o.from == null && o.source != null) o.from = o.source;
+    if (o.to == null && o.target != null) o.to = o.target;
+    if (o.label == null && o.text != null) o.label = o.text;
+    delete o.source; delete o.target; delete o.text;
+    return o;
+  });
+  d.nodes.forEach(n => {
+    if (!n || typeof n !== 'object' || n.next == null) return;
+    (Array.isArray(n.next) ? n.next : [n.next]).forEach(t => {
+      if (t && typeof t === 'object') { const o = { from: n.id, to: t.to ?? t.id }; ['label','color','style'].forEach(k => { if (t[k] != null) o[k] = t[k]; }); list.push(o); }
+      else list.push({ from: n.id, to: t });
+    });
+    delete n.next;
+  });
+  d.edges = list;
+  return d;
+}
+
+function setText(text) { els.json.value = text; }
+
+/* JSON（編集用ドキュメント）上のノード検索 */
+const isNodeId = (n, id) => !!n && String(n.id) === String(id);
+const findRaw = (d, id) => d.nodes.find(n => isNodeId(n, id));
+const hasRaw = (d, id) => d.nodes.some(n => isNodeId(n, id));
+
+/* GUI 操作の確定：JSON を更新して再描画 */
+function commit(mutator, newSel) {
+  let d;
+  try { d = normalizeDoc(JSON.parse(JSON.stringify(state.doc || { nodes: [], edges: [] }))); }
+  catch (err) { return; }
+  if (mutator(d) === false) return;
+  const text = JSON.stringify(d, null, 2);
+  if (text === state.lastText) { if (newSel !== undefined) { state.sel = newSel; applySelection(); renderProps(); } return; }
+  if (state.lastText != null) state.undo.push(state.lastText);
+  if (state.undo.length > 200) state.undo.shift();
+  state.redo = [];
+  if (newSel !== undefined) state.sel = newSel;
+  setText(text);
+  render(false);
+}
+
+function undo() {
+  if (!state.undo.length) return;
+  state.redo.push(els.json.value);
+  setText(state.undo.pop());
+  render(false, true);
+}
+function redo() {
+  if (!state.redo.length) return;
+  state.undo.push(els.json.value);
+  setText(state.redo.pop());
+  render(false, true);
+}
+
+/* ===================== 編集操作 ===================== */
+function uniqueId(d, type) {
+  const ids = new Set(d.nodes.map(n => n && String(n.id)));
+  let i = 1; while (ids.has(`${type}${i}`)) i++;
+  return `${type}${i}`;
+}
+function autoEdgeLabel(d, fromId) {
+  const from = findRaw(d, fromId);
+  if (!from || String(from.type || '').toLowerCase() !== 'decision') return null;
+  const outs = d.edges.filter(e => e && String(e.from) === fromId).length;
+  return outs === 0 ? 'はい' : outs === 1 ? 'いいえ' : null;
+}
+const curDir = () => { const m = current && current.model; return els.dir.value === 'auto' ? (m ? m.direction : 'TB') : els.dir.value; };
+const isManual = () => !!(current && current.model && current.model.manual);
+/* 全ノードの現在位置を JSON に固定（自動配置 → 手動配置への切替） */
+function freezeAll(d) {
+  if (!current) return;
+  const pos = new Map(current.model.nodes.map(n => [n.id, n]));
+  d.nodes.forEach(r => {
+    if (!r || r.id == null) return;
+    const m = pos.get(String(r.id));
+    if (m && m.X != null && (r.x == null || r.y == null)) { r.x = Math.round(m.X); r.y = Math.round(m.Y); }
+  });
+}
+/* 新ノードの配置候補（選択ノードの次／線の中間／画面中央） */
+function suggestPos(type, sel) {
+  const tmp = { type, label: DEFAULT_LABEL[type] || '' }; measureNode(tmp);
+  const TB = curDir() === 'TB', nodes = current ? current.model.nodes : [];
+  let x, y;
+  const sn = sel && sel.kind === 'node' && nodes.find(n => n.id === sel.id);
+  const se = sel && sel.kind === 'edge' && current.model.edges.find(e => e.idx === sel.idx);
+  if (sn) {
+    [x, y] = TB ? [sn.X, sn.Y + sn.h / 2 + 60 + tmp.h / 2] : [sn.X + sn.w / 2 + 70 + tmp.w / 2, sn.Y];
+    return freeSpot(nodes, x, y, tmp.w, tmp.h, TB);
+  }
+  if (se) return freeSpot(nodes, (se.from.X + se.to.X) / 2, (se.from.Y + se.to.Y) / 2, tmp.w, tmp.h, TB);
+  const r = els.svg.getBoundingClientRect();
+  [x, y] = toContent(r.left + r.width / 2, r.top + r.height / 2);
+  return freeSpot(nodes, x, y, tmp.w, tmp.h, TB);
+}
+/* ノード追加：ノード選択中ならその次に接続、線選択中なら線の途中に挿入。pos 指定時はその位置に配置 */
+function addNode(type, opt = {}) {
+  const sel = opt.sel !== undefined ? opt.sel : state.sel;
+  const manual = isManual() || !!opt.pos;
+  const pos = opt.pos ? [snap(opt.pos[0]), snap(opt.pos[1])] : (manual ? suggestPos(type, sel) : null);
+  let newId;
+  commit(d => {
+    newId = uniqueId(d, type);
+    const nn = { id: newId, type, label: DEFAULT_LABEL[type] || newId };
+    if (manual) { freezeAll(d); nn.x = pos[0]; nn.y = pos[1]; }
+    d.nodes.push(nn);
+    if (sel && sel.kind === 'node' && hasRaw(d, sel.id)) {
+      const lbl = autoEdgeLabel(d, sel.id);
+      d.edges.push(lbl ? { from: sel.id, to: newId, label: lbl } : { from: sel.id, to: newId });
+    } else if (sel && sel.kind === 'edge' && d.edges[sel.idx]) {
+      const e = d.edges[sel.idx];
+      const tail = { from: newId, to: e.to };
+      if (e.color) tail.color = e.color;
+      if (e.style) tail.style = e.style;
+      e.to = newId;
+      d.edges.splice(sel.idx + 1, 0, tail);
+    }
+  }, null);
+  state.sel = { kind: 'node', id: newId };
+  applySelection(); renderProps(); showTab('props');
+  if (!opt.noFocus) focusField('label', true);
+}
+function autoArrange() {
+  commit(d => { d.nodes.forEach(n => { if (n) { delete n.x; delete n.y; } }); });
+  fit();
+}
+function moveNodeBy(id, dx, dy) {
+  commit(d => {
+    freezeAll(d);
+    const n = findRaw(d, id); if (!n) return false;
+    n.x = Math.round(+n.x + dx); n.y = Math.round(+n.y + dy);
+  });
+}
+function addEdge(fromId, toId) {
+  let idx;
+  commit(d => {
+    const lbl = autoEdgeLabel(d, fromId);
+    d.edges.push(lbl ? { from: fromId, to: toId, label: lbl } : { from: fromId, to: toId });
+    idx = d.edges.length - 1;
+  });
+  state.sel = { kind: 'edge', idx }; applySelection(); renderProps();
+}
+function deleteSelection() {
+  const s = state.sel; if (!s) return;
+  if (s.kind === 'node') commit(d => {
+    d.nodes = d.nodes.filter(n => !isNodeId(n, s.id));
+    d.edges = d.edges.filter(e => !(e && (String(e.from) === s.id || String(e.to) === s.id)));
+  }, null);
+  else commit(d => { d.edges.splice(s.idx, 1); }, null);
+}
+function updateNode(id, fn) { commit(d => { const n = findRaw(d, id); if (!n) return false; return fn(n, d); }); }
+function updateEdge(idx, fn) { commit(d => { const e = d.edges[idx]; if (!e) return false; return fn(e, d); }); }
+function setOrDelete(o, k, v) { if (v == null || v === '') delete o[k]; else o[k] = v; }
+
+function renameNode(oldId, newId) {
+  newId = newId.trim();
+  if (!newId || newId === oldId) { renderProps(); return; }
+  if (hasRaw(state.doc, newId)) { showMsg(`ID "${newId}" は既に使われています。`, 'error'); renderProps(); return; }
+  commit(d => {
+    d.nodes.forEach(n => { if (isNodeId(n, oldId)) n.id = newId; });
+    d.edges.forEach(e => { if (!e) return; if (String(e.from) === oldId) e.from = newId; if (String(e.to) === oldId) e.to = newId; });
+  }, { kind: 'node', id: newId });
+}
+
+/* ===================== 選択 ===================== */
+function selectNode(id) { state.sel = id ? { kind: 'node', id } : null; applySelection(); renderProps(); if (id) showTab('props'); }
+function selectEdge(idx) { state.sel = { kind: 'edge', idx }; applySelection(); renderProps(); showTab('props'); }
+
+function applySelection() {
+  const svg = els.svg;
+  svg.querySelectorAll('.dim,.hl,.sel,.esel').forEach(x => x.classList.remove('dim', 'hl', 'sel', 'esel'));
+  const s = state.sel;
+  if (s && current) {
+    if (s.kind === 'node' && !current.model.nodes.some(n => n.id === s.id)) state.sel = null;
+    if (s.kind === 'edge' && !current.model.edges.some(e => e.idx === s.idx)) state.sel = null;
+  }
+  updateButtons();
+  if (!state.sel) { updateStatus(); return; }
+  if (state.sel.kind === 'edge') {
+    svg.querySelectorAll(`.edge[data-idx="${state.sel.idx}"], .edge-label[data-idx="${state.sel.idx}"]`).forEach(g => g.classList.add('esel'));
+    const e = current.model.edges.find(x => x.idx === state.sel.idx);
+    els.status.textContent = `選択: 線 ${e.from.id} → ${e.to.id}${e.label ? '「' + e.label + '」' : ''}　（Delete: 削除 ／ ノード追加で線の途中に挿入）`;
+    return;
+  }
+  const id = state.sel.id, related = new Set([id]);
+  svg.querySelectorAll('.edge, .edge-label').forEach(g => {
+    const on = g.dataset.from === id || g.dataset.to === id;
+    g.classList.add(on ? 'hl' : 'dim');
+    if (on) { related.add(g.dataset.from); related.add(g.dataset.to); }
+  });
+  svg.querySelectorAll('.node').forEach(g => {
+    if (g.dataset.id === id) g.classList.add('sel');
+    else if (!related.has(g.dataset.id)) g.classList.add('dim');
+  });
+  const n = current.model.nodes.find(x => x.id === id);
+  if (n) els.status.textContent = `選択: ${n.label.replace(/\n/g, ' ')} [${n.id}]　（ドラッグ: 移動 ／ ○: 線を引く ／ 矢印キー: 微調整 ／ ダブルクリック: ラベル編集 ／ Delete: 削除 ／ 追加ボタン: 次に接続して追加）`;
+}
+function updateButtons() {
+  $('btnArrange').disabled = !isManual();
+  $('btnDel').disabled = !state.sel;
+  $('btnUndo').disabled = !state.undo.length;
+  $('btnRedo').disabled = !state.redo.length;
+}
+
+/* ===================== プロパティパネル ===================== */
+function showTab(which) {
+  const p = which === 'props';
+  $('tabProps').classList.toggle('active', p); $('tabProps').setAttribute('aria-selected', p);
+  $('tabJson').classList.toggle('active', !p); $('tabJson').setAttribute('aria-selected', !p);
+  els.props.hidden = !p; $('jsonPane').hidden = p;
+  if (els.editor.classList.contains('hidden')) { els.editor.classList.remove('hidden'); els.resizer.style.display = ''; }
+}
+$('tabProps').addEventListener('click', () => showTab('props'));
+$('tabJson').addEventListener('click', () => showTab('json'));
+
+function focusField(name, selectAll) {
+  const f = els.props.querySelector(`[data-f="${name}"]`);
+  if (f) { f.focus(); if (selectAll && f.select) f.select(); }
+}
+const colorField = (key, label, value, def) => `
+  <div><span>${label}</span><div class="row">
+    <input type="color" data-f="${key}" value="${esc(toHex(value) || def)}" aria-label="${label}">
+    <button type="button" class="mini" data-clear="${key}" ${value ? '' : 'disabled'} title="既定の色に戻す">既定</button>
+  </div></div>`;
+
+function renderProps() {
+  const P = els.props, s = state.sel, d = state.doc;
+  const active = document.activeElement && P.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+  if (!d) { P.innerHTML = '<p class="hint">JSON にエラーがあります。JSON タブで修正してください。</p>'; return; }
+  const nodes = (d.nodes || []).filter(n => n && n.id != null);
+  if (s && s.kind === 'node') {
+    const n = nodes.find(x => isNodeId(x, s.id)); if (!n) return;
+    const m = current.model.nodes.find(x => x.id === s.id);
+    const st = TYPE_STYLE[m.type];
+    const conns = current.model.edges.filter(e => e.from.id === s.id || e.to.id === s.id);
+    P.innerHTML = `
+      <h2>ノード <span class="badge">${esc(TYPE_NAMES[m.type])}</span></h2>
+      <div class="f"><label for="pf-label">ラベル（改行可、Ctrl+Enterで確定）</label><textarea id="pf-label" data-f="label" rows="3">${esc(n.label ?? n.text ?? '')}</textarea></div>
+      <div class="f"><label for="pf-type">種類</label><select id="pf-type" data-f="type">${TYPES.map(t => `<option value="${t}" ${t === m.type ? 'selected' : ''}>${TYPE_NAMES[t]}（${t}）</option>`).join('')}</select></div>
+      <div class="f"><label for="pf-id">ID</label><input type="text" id="pf-id" data-f="id" value="${esc(n.id)}"><div class="hint">変更すると接続している線も自動で更新されます。</div></div>
+      <div class="f"><label>位置（${current.model.manual ? '手動配置' : '自動配置：ドラッグすると手動配置に切替'}）</label><div class="row">
+        X <input type="text" data-f="x" inputmode="numeric" style="width:80px" value="${Math.round(m.X)}">
+        Y <input type="text" data-f="y" inputmode="numeric" style="width:80px" value="${Math.round(m.Y)}">
+      </div><div class="hint">矢印キーで 10px、Shift+矢印で 1px 移動</div></div>
+      <div class="f"><label>色</label><div class="colors">
+        ${colorField('color', '塗り', n.color, st.fill)}${colorField('borderColor', '枠線', n.borderColor, st.stroke)}${colorField('textColor', '文字', n.textColor, '#111827')}
+      </div></div>
+      <div class="f"><label for="pf-note">説明（マウスを乗せると表示）</label><textarea id="pf-note" data-f="note" rows="2">${esc(n.note ?? n.description ?? '')}</textarea></div>
+      <div class="f"><label>接続（クリックで選択）</label><ul class="conn">${conns.length ? conns.map(e =>
+        `<li><button type="button" data-edge="${e.idx}">${e.from.id === s.id ? '→ ' + esc(e.to.label.split('\n')[0]) : '← ' + esc(e.from.label.split('\n')[0])}${e.label ? '（' + esc(e.label) + '）' : ''}</button></li>`).join('') : '<li class="hint">なし（ノードからドラッグして線を引けます）</li>'}</ul></div>
+      <div class="actions">
+        <button type="button" data-act="next-process">＋ 次に処理</button>
+        <button type="button" data-act="next-decision">＋ 次に判断</button>
+        <button type="button" data-act="next-end">＋ 次に終了</button>
+        <button type="button" class="danger" data-act="delete">削除</button>
+      </div>`;
+  } else if (s && s.kind === 'edge') {
+    const e = normalizeDoc(JSON.parse(JSON.stringify(d))).edges[s.idx]; if (!e) return;
+    const opts = sel => nodes.map(n => `<option value="${esc(n.id)}" ${String(n.id) === String(sel) ? 'selected' : ''}>${esc(String(n.label ?? n.id).split('\n')[0])}  [${esc(n.id)}]</option>`).join('');
+    P.innerHTML = `
+      <h2>線 <span class="badge">${esc(e.from)} → ${esc(e.to)}</span></h2>
+      <div class="f"><label for="pf-elabel">ラベル</label><input type="text" id="pf-elabel" data-f="label" value="${esc(e.label ?? '')}" placeholder="例: はい / いいえ"></div>
+      <div class="f"><label for="pf-from">接続元</label><select id="pf-from" data-f="from">${opts(e.from)}</select></div>
+      <div class="f"><label for="pf-to">接続先</label><select id="pf-to" data-f="to">${opts(e.to)}</select></div>
+      <div class="f"><label>スタイル</label><div class="row">
+        <label class="row"><input type="checkbox" data-f="dashed" ${e.style === 'dashed' ? 'checked' : ''}> 破線</label>
+      </div></div>
+      <div class="f"><label>色</label><div class="colors">${colorField('color', '線', e.color, EDGE_COLOR)}</div></div>
+      <div class="actions">
+        <button type="button" data-act="reverse">⇄ 向きを反転</button>
+        <button type="button" class="danger" data-act="delete">削除</button>
+      </div>
+      <p class="hint">ツールバーの「追加」ボタンで、この線の途中にノードを挿入できます。</p>`;
+  } else {
+    P.innerHTML = `
+      <h2>フローチャート全体</h2>
+      <div class="f"><label for="pf-title">タイトル</label><input type="text" id="pf-title" data-f="title" value="${esc(d.title ?? '')}"></div>
+      <div class="f"><label for="pf-dir">方向</label><select id="pf-dir" data-f="direction">
+        <option value="TB" ${String(d.direction || 'TB').toUpperCase() !== 'LR' ? 'selected' : ''}>上 → 下 (TB)</option>
+        <option value="LR" ${String(d.direction).toUpperCase() === 'LR' ? 'selected' : ''}>左 → 右 (LR)</option></select></div>
+      <p class="hint">ノード ${current ? current.model.nodes.length : 0} 件 ／ 線 ${current ? current.model.edges.length : 0} 本 ／ 配置: ${isManual() ? '手動（「自動整列」で自動に戻せます）' : '自動'}</p>
+      <div class="f"><label>マウス操作</label>
+      <ul class="guide">
+        <li>「追加」の図形を<b>ドラッグ</b>して配置：空白＝その位置に追加／ノードの上＝その次に接続して追加／線の上＝線の途中に挿入</li>
+        <li>「追加」の図形を<b>クリック</b>：選択中のノードの次に接続して追加</li>
+        <li>ノードを<b>ドラッグ</b>：移動（10px グリッド吸着、Alt で解除）</li>
+        <li>ノード端の<b>○</b>からドラッグ（または Shift+ドラッグ）：線を引く。空白で離すとその位置に処理ノードを追加</li>
+        <li>ノードを<b>クリック</b>：選択してここで編集 ／ <b>ダブルクリック</b>：ラベル編集</li>
+        <li>「自動整列」：手動の位置をリセットして自動配置に戻す</li>
+        <li>線をクリック：選択（ラベル・向き・破線・色を編集）</li>
+        <li><b>右クリック</b>：メニュー</li>
+        <li>背景をドラッグ：移動 ／ ホイール：拡大縮小</li>
+        <li>Delete：削除 ／ Ctrl+Z：元に戻す ／ Ctrl+Y：やり直し ／ Esc：選択解除</li>
+      </ul></div>`;
+  }
+  if (active) focusField(active);
+}
+
+/* プロパティ入力の反映（テキストは確定時、選択系は即時） */
+els.props.addEventListener('change', ev => {
+  const t = ev.target, f = t.dataset.f, s = state.sel; if (!f) return;
+  if (!s) {
+    commit(d => { if (f === 'title') setOrDelete(d, 'title', t.value); else d.direction = t.value; });
+    if (f === 'direction') { els.dir.value = 'auto'; fit(); }
+    return;
+  }
+  if (s.kind === 'node') {
+    if (f === 'id') return renameNode(s.id, t.value);
+    if (f === 'x' || f === 'y') {
+      const v = parseFloat(t.value);
+      if (!Number.isFinite(v)) { showMsg('位置は数値で入力してください。', 'error'); renderProps(); return; }
+      return commit(d => { freezeAll(d); const n = findRaw(d, s.id); if (!n) return false; n[f] = Math.round(Math.max(-100000, Math.min(100000, v))); });
+    }
+    updateNode(s.id, n => {
+      if (f === 'label') { n.label = t.value; delete n.text; }
+      else if (f === 'note') { setOrDelete(n, 'note', t.value); delete n.description; }
+      else n[f] = t.value;
+    });
+  } else {
+    updateEdge(s.idx, e => {
+      if (f === 'dashed') setOrDelete(e, 'style', t.checked ? 'dashed' : null);
+      else if (f === 'label') setOrDelete(e, 'label', t.value);
+      else e[f] = t.value;
+    });
+  }
+});
+els.props.addEventListener('keydown', ev => {
+  const t = ev.target;
+  if (ev.key === 'Enter' && t.tagName === 'INPUT' && t.type === 'text') { ev.preventDefault(); t.blur(); }
+  if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey) && t.tagName === 'TEXTAREA') { ev.preventDefault(); t.blur(); }
+});
+els.props.addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  const s = state.sel;
+  if (b.dataset.edge != null) return selectEdge(+b.dataset.edge);
+  if (b.dataset.clear) {
+    const k = b.dataset.clear;
+    if (s.kind === 'node') updateNode(s.id, n => { delete n[k]; }); else updateEdge(s.idx, e => { delete e[k]; });
+    return;
+  }
+  const act = b.dataset.act;
+  if (act === 'delete') deleteSelection();
+  else if (act === 'reverse') updateEdge(s.idx, e => { const f = e.from; e.from = e.to; e.to = f; });
+  else if (act && act.startsWith('next-')) addNode(act.slice(5));
+});
+
+/* ===================== ツールバー ===================== */
+$('btnArrange').addEventListener('click', autoArrange);
+$('btnDel').addEventListener('click', deleteSelection);
+$('btnUndo').addEventListener('click', undo);
+$('btnRedo').addEventListener('click', redo);
+$('btnNew').addEventListener('click', () => {
+  if (state.doc && state.doc.nodes && state.doc.nodes.length && !confirm('現在のフローチャートを破棄して新規作成しますか？（元に戻すで復元できます）')) return;
+  commit(d => { Object.keys(d).forEach(k => delete d[k]); d.title = '新しいフローチャート'; d.direction = 'TB'; d.nodes = [{ id: 'start1', type: 'start', label: '開始' }]; d.edges = []; },
+    { kind: 'node', id: 'start1' });
+  fit();
+});
+
+/* ===================== キーボード ===================== */
+const isTyping = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable); };
+document.addEventListener('keydown', e => {
+  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (mod && k === 's') { e.preventDefault(); saveJson(); return; }
+  if (e.key === 'Escape') { hideCtx(); if (!isTyping()) { selectNode(null); } return; }
+  if (isTyping()) return;
+  if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { if (state.sel) { e.preventDefault(); deleteSelection(); } }
+  else if (e.key.startsWith('Arrow') && state.sel && state.sel.kind === 'node') {
+    e.preventDefault();
+    const st = e.shiftKey ? 1 : SNAP, v = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
+    moveNodeBy(state.sel.id, v[0], v[1]);
+  }
+  else if ((e.key === 'F2' || e.key === 'Enter') && state.sel) { e.preventDefault(); showTab('props'); focusField('label', true); }
+});
+
+/* ===================== マウス操作（SVG） ===================== */
+/* ドラッグ中のドロップ先の強調表示 */
+function clearDropHints() {
+  els.svg.querySelectorAll('.drop-target,.esel-drop').forEach(x => x.classList.remove('drop-target', 'esel-drop'));
+}
+function showDropHint(nodeId, edgeIdx) {
+  clearDropHints();
+  if (nodeId) { const g = els.svg.querySelector(`.node[data-id="${CSS.escape(nodeId)}"]`); if (g) g.classList.add('drop-target'); }
+  else if (edgeIdx != null) els.svg.querySelectorAll(`.edge[data-idx="${edgeIdx}"]`).forEach(x => x.classList.add('esel-drop'));
+}
+const toContent = (cx, cy) => { const r = els.svg.getBoundingClientRect(); return [(cx - r.left - view.x) / view.k, (cy - r.top - view.y) / view.k]; };
+const nodeAtPoint = (cx, cy) => { const t = document.elementFromPoint(cx, cy); const g = t && t.closest && t.closest('#svg .node'); return g ? g.dataset.id : null; };
+const edgeIdxOf = t => { const g = t.closest && t.closest('.edge, .edge-label'); return g ? +g.dataset.idx : null; };
+
+let drag = null, tempLine = null;
+els.svg.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = els.svg.getBoundingClientRect();
+  zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+
+els.svg.addEventListener('pointerdown', e => {
+  hideCtx();
+  if (e.button !== 0) return;
+  const nodeG = e.target.closest && e.target.closest('.node');
+  const onHandle = e.target.classList && e.target.classList.contains('handle');
+  drag = { sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false, target: e.target,
+    mode: nodeG ? ((onHandle || e.shiftKey) ? 'link' : 'move') : 'pan', from: nodeG ? nodeG.dataset.id : null };
+  els.svg.setPointerCapture(e.pointerId);
+});
+let moveRaf = 0;
+function redrawMoving() {
+  moveRaf = 0;
+  if (!current) return;
+  const res = manualLayout(current.model, curDir());
+  draw(current.model, res);
+  applySelection();
+}
+els.svg.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+  if (!drag.moved && Math.hypot(dx, dy) > 5) {
+    drag.moved = true;
+    if (drag.mode === 'pan') els.svg.classList.add('panning');
+    else if (drag.mode === 'move') {
+      const m = current.model;
+      if (!m.manual) { m.nodes.forEach(n => { n.fx = n.X; n.fy = n.Y; }); m.manual = true; }
+      const n = m.nodes.find(x => x.id === drag.from);
+      drag.ox = n.fx; drag.oy = n.fy;
+      state.sel = { kind: 'node', id: drag.from };
+      els.svg.classList.add('moving');
+    } else {
+      const n = current.model.nodes.find(x => x.id === drag.from);
+      tempLine = el('line', { x1: n.X, y1: n.Y, x2: n.X, y2: n.Y, stroke: '#16a34a', 'stroke-width': 2, 'stroke-dasharray': '5 4', 'pointer-events': 'none' }, $('content'));
+      els.status.textContent = '線を引いています… ノードの上で離すと接続、空白で離すとその位置に処理ノードを追加';
+    }
+  }
+  if (!drag.moved) return;
+  if (drag.mode === 'pan') { view.x = drag.vx + dx; view.y = drag.vy + dy; applyView(); return; }
+  if (drag.mode === 'move') {
+    const n = current.model.nodes.find(x => x.id === drag.from); if (!n) return;
+    let nx = drag.ox + dx / view.k, ny = drag.oy + dy / view.k;
+    if (!e.altKey) { nx = snap(nx); ny = snap(ny); }
+    n.fx = nx; n.fy = ny;
+    els.status.textContent = `移動中: ${n.label.split('\n')[0]}  (x: ${Math.round(nx)}, y: ${Math.round(ny)})　Alt キーでグリッド吸着なし`;
+    if (!moveRaf) moveRaf = requestAnimationFrame(redrawMoving);
+    return;
+  }
+  if (!tempLine || !tempLine.isConnected) {
+    const n = current.model.nodes.find(x => x.id === drag.from);
+    tempLine = el('line', { x1: n.X, y1: n.Y, stroke: '#16a34a', 'stroke-width': 2, 'stroke-dasharray': '5 4', 'pointer-events': 'none' }, $('content'));
+  }
+  const [x, y] = toContent(e.clientX, e.clientY);
+  tempLine.setAttribute('x2', r1(x)); tempLine.setAttribute('y2', r1(y));
+  const over = nodeAtPoint(e.clientX, e.clientY);
+  showDropHint(over, null);
+});
+els.svg.addEventListener('pointerup', e => {
+  if (!drag) return;
+  const d = drag; drag = null; els.svg.classList.remove('panning', 'moving');
+  if (tempLine) { tempLine.remove(); tempLine = null; }
+  clearDropHints();
+  if (!d.moved) {
+    if (d.from) return selectNode(d.from);
+    const ei = edgeIdxOf(d.target);
+    if (ei != null) return selectEdge(ei);
+    return selectNode(null);
+  }
+  if (d.mode === 'move') {
+    if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
+    const pos = new Map(current.model.nodes.map(n => [n.id, n]));
+    commit(doc => {
+      doc.nodes.forEach(r => {
+        const m = r && pos.get(String(r.id));
+        if (m) { r.x = Math.round(m.fx != null ? m.fx : m.X); r.y = Math.round(m.fy != null ? m.fy : m.Y); }
+      });
+    }, { kind: 'node', id: d.from });
+    renderProps();
+    return;
+  }
+  if (d.mode === 'link') {
+    const to = nodeAtPoint(e.clientX, e.clientY);
+    if (to) addEdge(d.from, to);
+    else addNode('process', { sel: { kind: 'node', id: d.from }, pos: toContent(e.clientX, e.clientY) });
+  }
+});
+els.svg.addEventListener('pointercancel', () => {
+  drag = null; els.svg.classList.remove('panning', 'moving');
+  if (tempLine) { tempLine.remove(); tempLine = null; }
+  render(false, true);
+});
+
+/* ===================== パレットからドラッグして追加 ===================== */
+let pal = null, palSuppressClick = false;
+function palDropTarget(cx, cy) {
+  const r = els.svg.getBoundingClientRect();
+  if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return null;
+  const t = document.elementFromPoint(cx, cy);
+  if (t && (t.closest('#zoomCtl') || t.closest('#ctx'))) return null;
+  const nodeId = nodeAtPoint(cx, cy);
+  const ei = t ? edgeIdxOf(t) : null;
+  return { nodeId, ei, pos: toContent(cx, cy) };
+}
+document.querySelectorAll('#palette [data-add]').forEach(b => {
+  b.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    pal = { type: b.dataset.add, sx: e.clientX, sy: e.clientY, moved: false, ghost: null };
+    b.setPointerCapture(e.pointerId);
+  });
+  b.addEventListener('pointermove', e => {
+    if (!pal) return;
+    if (!pal.moved && Math.hypot(e.clientX - pal.sx, e.clientY - pal.sy) > 5) {
+      pal.moved = true;
+      const g = document.createElement('div');
+      g.className = 'pal-ghost';
+      g.innerHTML = b.querySelector('svg').outerHTML + '<span>' + esc(TYPE_NAMES[pal.type]) + '</span>';
+      document.body.appendChild(g); pal.ghost = g;
+    }
+    if (!pal.moved) return;
+    pal.ghost.style.left = e.clientX + 'px'; pal.ghost.style.top = e.clientY + 'px';
+    const t = palDropTarget(e.clientX, e.clientY);
+    pal.ghost.classList.toggle('ok', !!t);
+    if (t) showDropHint(t.nodeId, t.ei); else clearDropHints();
+    els.status.textContent = !t ? 'フローチャート上で離すと追加します'
+      : t.nodeId ? 'このノードの次に接続して追加' : t.ei != null ? 'この線の途中に挿入' : 'この位置に追加';
+  });
+  const end = (e, cancel) => {
+    if (!pal) return;
+    const p = pal; pal = null;
+    if (p.ghost) p.ghost.remove();
+    clearDropHints();
+    if (!p.moved) return;
+    palSuppressClick = true; setTimeout(() => { palSuppressClick = false; }, 0);
+    if (cancel) { updateStatus(); return; }
+    const t = palDropTarget(e.clientX, e.clientY);
+    if (!t) { updateStatus(); return; }
+    if (t.nodeId) addNode(p.type, { sel: { kind: 'node', id: t.nodeId }, pos: suggestPos(p.type, { kind: 'node', id: t.nodeId }) });
+    else if (t.ei != null) addNode(p.type, { sel: { kind: 'edge', idx: t.ei }, pos: t.pos });
+    else addNode(p.type, { sel: null, pos: t.pos });
+  };
+  b.addEventListener('pointerup', e => end(e, false));
+  b.addEventListener('pointercancel', e => end(e, true));
+  b.addEventListener('click', () => { if (palSuppressClick) return; addNode(b.dataset.add); });
+});
+els.svg.addEventListener('dblclick', e => {
+  const nodeG = e.target.closest('.node'), ei = edgeIdxOf(e.target);
+  if (nodeG) selectNode(nodeG.dataset.id); else if (ei != null) selectEdge(ei); else return;
+  showTab('props'); focusField('label', true);
+});
+
+/* ===================== 右クリックメニュー ===================== */
+let ctxPos = null;
+function hideCtx() { els.ctx.hidden = true; els.ctx.innerHTML = ''; }
+els.svg.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  if (drag) return;
+  const nodeG = e.target.closest('.node'), ei = edgeIdxOf(e.target);
+  ctxPos = toContent(e.clientX, e.clientY);
+  let items;
+  if (nodeG) {
+    selectNode(nodeG.dataset.id);
+    items = [['label', 'ラベルを編集'], '-', ['sub', 'この次に追加'], ['add:process', '＋ 処理'], ['add:decision', '＋ 判断'], ['add:io', '＋ 入出力'], ['add:end', '＋ 終了'], '-',
+      ['type', '種類を変更…'], ['delete', '🗑 ノードを削除']];
+  } else if (ei != null) {
+    selectEdge(ei);
+    items = [['label', 'ラベルを編集'], ['reverse', '⇄ 向きを反転'], ['dash', '破線 切替'], '-', ['sub', '線の途中に挿入'], ['add:process', '＋ 処理'], ['add:decision', '＋ 判断'], '-', ['delete', '🗑 線を削除']];
+  } else {
+    selectNode(null);
+    items = [['sub', 'ノードを追加'], ...TYPES.map(t => ['add:' + t, '＋ ' + TYPE_NAMES[t]]), '-', ['fit', '全体表示'], ['arrange', '自動整列（位置をリセット）'], ['title', 'タイトル・方向を編集']];
+  }
+  els.ctx.innerHTML = items.map(it => it === '-' ? '<hr>' : it[0] === 'sub' ? `<div class="sub">${it[1]}</div>` : `<button type="button" role="menuitem" data-cmd="${it[0]}">${it[1]}</button>`).join('');
+  els.ctx.hidden = false;
+  const pr = els.viewPane.getBoundingClientRect();
+  const x = Math.min(e.clientX - pr.left, pr.width - els.ctx.offsetWidth - 4);
+  const y = Math.min(e.clientY - pr.top, pr.height - els.ctx.offsetHeight - 4);
+  els.ctx.style.left = Math.max(4, x) + 'px'; els.ctx.style.top = Math.max(4, y) + 'px';
+  const first = els.ctx.querySelector('button'); if (first) first.focus();
+});
+els.ctx.addEventListener('click', e => {
+  const b = e.target.closest('button[data-cmd]'); if (!b) return;
+  const cmd = b.dataset.cmd, s = state.sel; hideCtx();
+  if (cmd.startsWith('add:')) addNode(cmd.slice(4), s ? {} : { pos: ctxPos });
+  else if (cmd === 'arrange') autoArrange();
+  else if (cmd === 'label') { showTab('props'); focusField('label', true); }
+  else if (cmd === 'type') { showTab('props'); focusField('type'); }
+  else if (cmd === 'title') { showTab('props'); focusField('title', true); }
+  else if (cmd === 'delete') deleteSelection();
+  else if (cmd === 'reverse') updateEdge(s.idx, ed => { const f = ed.from; ed.from = ed.to; ed.to = f; });
+  else if (cmd === 'dash') updateEdge(s.idx, ed => setOrDelete(ed, 'style', ed.style === 'dashed' ? null : 'dashed'));
+  else if (cmd === 'fit') fit();
+});
+els.ctx.addEventListener('keydown', e => {
+  const bs = [...els.ctx.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown') { e.preventDefault(); bs[(i + 1) % bs.length].focus(); }
+  if (e.key === 'ArrowUp') { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length].focus(); }
+});
+document.addEventListener('pointerdown', e => { if (!els.ctx.hidden && !els.ctx.contains(e.target)) hideCtx(); });
+
+$('zIn').addEventListener('click', () => { const r = els.svg.getBoundingClientRect(); zoomAt(1.2, r.width / 2, r.height / 2); });
+$('zOut').addEventListener('click', () => { const r = els.svg.getBoundingClientRect(); zoomAt(1 / 1.2, r.width / 2, r.height / 2); });
+$('zFit').addEventListener('click', fit);
+
+/* ===================== 描画パイプライン ===================== */
+function showMsg(text, cls) { els.msg.textContent = text; els.msg.className = cls; }
+
+function render(doFit, fromHistory) {
+  const text = els.json.value;
+  let data, model;
+  try {
+    data = parseText(text);
+    model = parseModel(data);
+  } catch (err) { showMsg(err.message, 'error'); return false; }
+  // テキスト直接編集の場合も「元に戻す」履歴へ登録
+  if (!fromHistory && state.lastText != null && state.lastText !== text && state.undo[state.undo.length - 1] !== state.lastText) {
+    state.undo.push(state.lastText); state.redo = [];
+  }
+  state.doc = data; state.lastText = text;
+  if (!model.nodes.length) {
+    els.viewport.textContent = ''; current = { model, res: { W: 200, H: 100, edges: [] } };
+    showMsg('ノードがありません。上の「追加」ボタンでノードを作成できます。', 'warn');
+    state.sel = null; applySelection(); renderProps(); return true;
+  }
+  const dir = els.dir.value === 'auto' ? model.direction : els.dir.value;
+  let res;
+  try { res = model.manual ? manualLayout(model, dir) : layout(model, dir); }
+  catch (err) { showMsg('描画エラー: ' + err.message, 'error'); console.error(err); return false; }
+  draw(model, res);
+  if (model.warnings.length) showMsg('警告:\n・' + model.warnings.join('\n・'), 'warn');
+  else showMsg(`OK：ノード ${model.nodes.length} 件、線 ${model.edges.length} 本`, 'ok');
+  if (doFit) fit(); else updateStatus();
+  applySelection(); renderProps();
+  return true;
+}
+
+let timer = null;
+els.json.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => render(false), 400); });
+els.json.addEventListener('keydown', e => {
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const t = els.json, s = t.selectionStart;
+    t.setRangeText('  ', s, t.selectionEnd, 'end');
+    t.dispatchEvent(new Event('input'));
+  }
+});
+els.dir.addEventListener('change', () => render(true, true));
+
+/* ===================== ファイル入出力 ===================== */
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const baseName = () => {
+  const t = current && current.model.title ? current.model.title : 'flowchart';
+  return t.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60) || 'flowchart';
+};
+function saveJson() { download(new Blob([els.json.value], { type: 'application/json' }), baseName() + '.json'); }
+
+function loadText(text) {
+  state.sel = null;
+  setText(text);
+  render(true);
+}
+function readFile(f) {
+  const rd = new FileReader();
+  rd.onload = () => loadText(String(rd.result).replace(/^\uFEFF/, ''));
+  rd.onerror = () => showMsg('ファイルを読み込めませんでした。', 'error');
+  rd.readAsText(f, 'utf-8');
+}
+$('btnOpen').addEventListener('click', () => els.file.click());
+els.file.addEventListener('change', () => { if (els.file.files[0]) readFile(els.file.files[0]); els.file.value = ''; });
+$('btnSave').addEventListener('click', saveJson);
+$('btnSample').addEventListener('click', () => loadText(JSON.stringify(SAMPLE, null, 2)));
+$('btnFormat').addEventListener('click', () => {
+  try { setText(JSON.stringify(JSON.parse(els.json.value), null, 2)); render(false); }
+  catch (err) { showMsg('整形できません: ' + describeJsonError(err, els.json.value), 'error'); }
+});
+
+let dragDepth = 0;
+document.addEventListener('dragenter', e => { if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); dragDepth++; els.drop.classList.add('show'); });
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; els.drop.classList.remove('show'); } });
+document.addEventListener('drop', e => {
+  e.preventDefault(); dragDepth = 0; els.drop.classList.remove('show');
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) readFile(f);
+});
+
+function exportSvgString() {
+  if (!current || !current.model.nodes.length) return null;
+  const { W, H } = current.res, x0 = current.res.x0 || 0, y0 = current.res.y0 || 0;
+  const s = document.createElementNS(NS, 'svg');
+  s.setAttribute('xmlns', NS);
+  s.setAttribute('width', Math.ceil(W)); s.setAttribute('height', Math.ceil(H));
+  s.setAttribute('viewBox', `${r1(x0)} ${r1(y0)} ${Math.ceil(W)} ${Math.ceil(H)}`);
+  el('rect', { x: r1(x0), y: r1(y0), width: Math.ceil(W), height: Math.ceil(H), fill: '#ffffff' }, s);
+  const c = $('content').cloneNode(true);
+  c.removeAttribute('id');
+  c.querySelectorAll('.edge-hit, .handle').forEach(x => x.remove());
+  c.querySelectorAll('[class]').forEach(x => x.removeAttribute('class'));
+  c.querySelectorAll('[data-id],[data-idx]').forEach(x => { ['data-id','data-idx','data-from','data-to'].forEach(a => x.removeAttribute(a)); });
+  s.appendChild(c);
+  return new XMLSerializer().serializeToString(s);
+}
+$('btnSvg').addEventListener('click', () => {
+  const str = exportSvgString(); if (!str) return;
+  download(new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + str], { type: 'image/svg+xml' }), baseName() + '.svg');
+});
+$('btnPng').addEventListener('click', () => {
+  const str = exportSvgString(); if (!str) return;
+  const { W, H } = current.res, scale = 2;
+  const img = new Image();
+  img.onload = () => {
+    const cv = document.createElement('canvas');
+    cv.width = Math.ceil(W * scale); cv.height = Math.ceil(H * scale);
+    const cx = cv.getContext('2d');
+    cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+    cx.drawImage(img, 0, 0, cv.width, cv.height);
+    cv.toBlob(b => b && download(b, baseName() + '.png'), 'image/png');
+  };
+  img.onerror = () => showMsg('PNG変換に失敗しました。SVG出力をご利用ください。', 'error');
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(str);
+});
+
+/* ===================== エディタ幅・表示切替 ===================== */
+$('btnToggle').addEventListener('click', () => {
+  els.editor.classList.toggle('hidden');
+  els.resizer.style.display = els.editor.classList.contains('hidden') ? 'none' : '';
+  fit();
+});
+let rs = null;
+els.resizer.addEventListener('pointerdown', e => { rs = { x: e.clientX, w: els.editor.offsetWidth }; els.resizer.setPointerCapture(e.pointerId); });
+els.resizer.addEventListener('pointermove', e => { if (rs) els.editor.style.width = Math.max(240, rs.w + e.clientX - rs.x) + 'px'; });
+els.resizer.addEventListener('pointerup', () => { rs = null; });
+window.addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(fit, 200); });
+
+/* デバッグ・検証用 */
+window.flowchartQuality = () => current && current.res.edges.length ? scoreGeometry(current.model.nodes, current.res.edges) : null;
+
+/* ===================== 初期表示 ===================== */
+loadText(JSON.stringify(SAMPLE, null, 2));
+showTab('props');
+})();
+</script>
+</body>
+</html>
